@@ -42,10 +42,6 @@ for one run. Moving to another drive is an edit to that one line.
 
 ## Before you wipe the old drive
 
-- **Save the 26.5 SDK.** `$ROOT/sdks/MacOSX26.5.sdk`
-  (303 MB) is the only SDK this Chromium can link against under Xcode 27.
-  Command Line Tools still carries a copy today; the next update may not. Keep
-  one somewhere that survives, and step 5 will copy from it.
 - Push any unpushed commits in this repo. A fresh clone only has what is on
   `origin`.
 
@@ -71,7 +67,7 @@ The variables below are used throughout. Set them once per shell.
 ```bash
 ROOT=/Volumes/BG_Dev/WebDeck
 SRC=$ROOT/chromium/src
-TAG=153.0.8010.12   # must match "base" in chromium/fork.json
+TAG=159.0.8154.113  # must match "base" in chromium/fork.json
 export PATH="$ROOT/depot_tools:$PATH"
 ```
 
@@ -136,24 +132,15 @@ node scripts/rebase-fork.mjs --to "$TAG" --apply
 commits the branding, applies the upstream edits, and copies the new-file trees
 into the checkout.
 
-### 5. SDK pin and build config
+### 5. Build config
 
 ```bash
-SDK=$ROOT/sdks/MacOSX26.5.sdk
-mkdir -p "$ROOT/sdks"
-ditto /Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk "$SDK"
-chmod -R u+w "$SDK"
-
-mkdir -p "$SRC/out/webdeck-release/sdk/xcode_links"
-ln -sfn "$SDK" "$SRC/out/webdeck-release/sdk/xcode_links/MacOSX26.5.sdk"
+mkdir -p "$SRC/out/webdeck-release"
 cp ~/Projects/WebDeck/chromium/build/webdeck-release.args.gn "$SRC/out/webdeck-release/args.gn"
 ```
 
-If Command Line Tools no longer has 26.5, `ditto` from the copy you saved
-before wiping instead. The copy must be writable: siso restores mtimes across
-the sysroot, and the Command Line Tools copy is root-owned, so pointing the
-link straight at it builds until the next update and then fails with
-`failed to update mtime … permission denied`.
+The build uses the installed Xcode's own SDK. Chromium 153 needed a pinned 26.5
+SDK here; 159 does not, and a pin breaks its V8 build step (see README.md).
 
 ### 6. Bootstrap the web UI, then generate the build
 
@@ -248,7 +235,7 @@ Use the `:release` script variants. `out/webdeck`, the old component build that
 not needed.
 
 After the first build, step 8 is incremental: minutes, not hours. Changing the
-SDK path or `args.gn` invalidates everything and costs a cold build again.
+SDK or `args.gn` invalidates everything and costs a cold build again.
 
 To change the build config, edit `build/webdeck-release.args.gn`, copy it into
 the build directory, and `gn gen`. `verify:patches` fails if the two differ, so

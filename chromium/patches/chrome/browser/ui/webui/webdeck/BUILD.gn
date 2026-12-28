@@ -39,10 +39,15 @@ source_set("impl") {
     "webdeck_ui.cc",
   ]
 
-  public_deps = [ "//chrome/browser:browser_public_dependencies" ]
 
   deps = [
     ":webdeck",
+    # Chromium 159 dissolved //chrome/browser:browser_public_dependencies, which
+    # used to order every generated header these files reach. Name the owners.
+    "//chrome/browser:shell_integration",
+    "//chrome/browser/devtools",
+    "//chrome/browser/ui/tabs:tab_strip",
+    "//chrome/browser/ui/views/frame",
     "//chrome/browser/browsing_data:constants",
     "//net",
     "//services/network/public/cpp",

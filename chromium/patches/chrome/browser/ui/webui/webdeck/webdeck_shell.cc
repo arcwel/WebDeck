@@ -44,6 +44,7 @@
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "chrome/browser/ui/views/frame/contents_container_view.h"
+#include "chrome/browser/ui/views/frame/contents_web_view.h"
 #include "chrome/browser/webdeck/webdeck_shell_host.h"
 #include "base/base64.h"
 #include "google_apis/google_api_keys.h"
@@ -98,6 +99,7 @@
 #include "ui/base/page_transition_types.h"
 #include "ui/shell_dialogs/select_file_dialog.h"
 #include "ui/shell_dialogs/selected_file_info.h"
+#include "ui/views/controls/webview/webview.h"
 #include "url/gurl.h"
 #include "url/url_constants.h"
 
@@ -893,7 +895,7 @@ void WebDeckShell::ShowExtensionPopup(const GURL& url) {
   // is the honest approximation: the extension's page, in its own small
   // window, with the same origin and permissions it would have in a bubble.
   NavigateParams params(profile, url, ui::PAGE_TRANSITION_AUTO_TOPLEVEL);
-  params.disposition = WindowOpenDisposition::NEW_POPUP;
+  params.disposition = WindowOpenDisposition::kNewPopup;
   // NEW_POPUP shows the window on its own; only the size needs saying.
   params.window_features.bounds = gfx::Rect(0, 0, 400, 600);
   params.window_features.has_width = true;

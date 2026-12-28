@@ -41,7 +41,7 @@ Four things follow from that ordering:
 
 ### A real browser
 
-- Chromium M153, branded and built as Arcwel WebDeck. Tabs sit in the title bar, inline with the traffic lights; the toolbar carries the address bar, bookmarks, extensions and profile.
+- Chromium M159, branded and built as Arcwel WebDeck. Tabs sit in the title bar, inline with the traffic lights; the toolbar carries the address bar, bookmarks, extensions and profile.
 - **The toolbar is yours.** Right-click it, or open Settings → Application → Browsing, to choose which action buttons show: Reader mode, the bookmark star, Bookmarks, Zoom, Favourites bar, Split view, Picture-in-Picture, Extensions and Find. Navigation, the address bar, the menu and the profile button stay put, and a hidden button is still in the ⋮ menu, so nothing goes out of reach. Your profile button takes a picture of your own.
 - **Tab groups, drag-to-reorder, tab search, split view, Picture-in-Picture, Reader Mode, find in page, zoom, print, per-tab DevTools.**
 - **Vertical tabs** as a rail block docked beside the page, with groups as sections.
@@ -273,7 +273,7 @@ Developer builds may set the `webdeck_dev_keychain` gn arg, which keeps the cook
 
 ```
 ┌──────────────────────────── Arcwel WebDeck.app ────────────────────────────┐
-│  Chromium (M153 + chromium/patches)                                        │
+│  Chromium (M159 + chromium/patches)                                        │
 │   ├─ chrome://webdeck  ── the WebUI shell: tabs, toolbar, Deck, blocks     │
 │   │      │  Mojo (Shell, AgentTabs): stage bounds, tabs, windows, pickers  │
 │   ├─ the staged tab ── the real page, positioned into the shell's stage    │

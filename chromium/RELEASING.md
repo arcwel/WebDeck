@@ -66,8 +66,8 @@ autoninja -C out/webdeck-release chrome -j 6
 ```
 
 Never use `gn gen --args='…'` for this directory. It overwrites `args.gn`
-wholesale, and a hand-typed list silently drops the macOS SDK pin that builds
-under Xcode 27 need. `npm run verify:patches` reports which keychain mode the
+wholesale, and a hand-typed list silently drops settings the recorded file
+carries. `npm run verify:patches` reports which keychain mode the
 live config is in and fails on any other difference from the recorded file.
 
 Notes:

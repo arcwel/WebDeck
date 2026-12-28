@@ -32,17 +32,8 @@ chrome_pgo_phase = 0
 # --allow-dev-keychain.
 webdeck_dev_keychain = true
 
-# Pin the macOS SDK.
-#
-# Xcode 27 ships an SDK whose .tbd stubs name targets (arm64e.x1-macos) that
-# the lld this Chromium pins cannot parse — every link against libSystem fails
-# with "unknown target". Until the fork rolls to a Chromium with a newer
-# toolchain, build against the 26.5 SDK. Chromium uses its own bundled clang,
-# so only the sysroot comes from here.
-#
-# gn requires a path inside the output directory, written in GN's own //out
-# form (an absolute path and a build-dir-relative path are both rejected).
-# That farm entry must be a symlink to a WRITABLE copy of the SDK: siso restores
-# mtimes across the sysroot, and the Command Line Tools copy is root-owned.
-# chromium/SETUP.md step 5 creates both.
-mac_sdk_path = "//out/webdeck-release/sdk/xcode_links/MacOSX26.5.sdk"
+# No macOS SDK pin. Through Chromium 153 this file set mac_sdk_path to a copy of
+# the 26.5 SDK, because that toolchain's lld could not parse Xcode 27's .tbd
+# stubs. Chromium 159 links against the Xcode 27 SDK, and its V8 build step
+# (v8/tools/metagen) runs gn in a temporary directory where a path pinned under
+# this one does not exist, so a pin now breaks the build.

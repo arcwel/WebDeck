@@ -26,12 +26,12 @@ index 6fada0a2b1a1f..1479c9012cf18 100644
  	<array>
  		<string>_googlecast._tcp</string>
 diff --git a/chrome/app/chrome_command_ids.h b/chrome/app/chrome_command_ids.h
-index 65b9ce9bc44ce..6fa8db8dfafba 100644
+index 0756115e0919c..ab4e131cbc1df 100644
 --- a/chrome/app/chrome_command_ids.h
 +++ b/chrome/app/chrome_command_ids.h
-@@ -552,6 +552,11 @@
- #define IDC_OMNIBOX_EVERYWHERE_STATUS_ICON_MENU_CUSTOMIZE_KEYBOARD_SHORTCUT 54031
- #define IDC_OMNIBOX_EVERYWHERE_STATUS_ICON_MENU_SETTINGS                    54032
+@@ -563,6 +563,11 @@
+ #define IDC_ASK_GOOGLE_ABOUT_THIS_PAGE 54035
+ 
  
 +// WebDeck: ⌘D reveals / hides the Dev Deck in a WebDeck window (forwarded to
 +// the shell by BrowserCommandController via webdeck::ForwardCommand). Bookmark
@@ -42,10 +42,10 @@ index 65b9ce9bc44ce..6fa8db8dfafba 100644
  // See http://msdn.microsoft.com/en-us/library/t2zechd4(VS.71).aspx
  
 diff --git a/chrome/app/chromium_strings.grd b/chrome/app/chromium_strings.grd
-index a741f89bf54c6..745720b3ed49e 100644
+index 1cbf3e728d748..233505ce572fe 100644
 --- a/chrome/app/chromium_strings.grd
 +++ b/chrome/app/chromium_strings.grd
-@@ -2004,7 +2004,7 @@ Chromium is unable to recover your settings.
+@@ -2068,7 +2068,7 @@ Chromium is unable to recover your settings.
  
        <if expr="is_macosx">
          <message name="IDS_RUNTIME_PERMISSION_OS_REASON_TEXT" desc="Text provided to the macOS permission dialog, explaining why Chrome needs to access a protected resource (e.g., camera, microphone).">
@@ -56723,31 +56723,48 @@ zqMP_>gG=zmm`6O-86P>EXY5K_ck2>Zm%zFN)+MkmfprP2OJH3B>k?R(z`6w1C9p1m
 cODTc>57e-BV7}QS^#A|>07*qoM6N<$g4N9%TL1t6
 
 diff --git a/chrome/browser/BUILD.gn b/chrome/browser/BUILD.gn
-index eaa7929a31667..1a6f5c4934abb 100644
+index 147d152e516a6..9d9cf72067c27 100644
 --- a/chrome/browser/BUILD.gn
 +++ b/chrome/browser/BUILD.gn
-@@ -1541,6 +1541,7 @@ source_set("core") {
+@@ -1649,6 +1649,7 @@ source_set("core") {
+   if (is_win || is_mac || is_linux) {
+     sources += [ "platform_util.cc" ]
+     deps += [
++      "//chrome/browser/ui/webui/webdeck",
+       "//chrome/browser/browser_switcher",
+       "//chrome/browser/default_browser",
+       "//chrome/browser/ui/startup/default_browser_prompt",
+@@ -1847,6 +1848,7 @@ source_set("core") {
        "//components/handoff",
        "//components/metal_util",
-       "//components/os_crypt/async/browser:keychain_key_provider",
+       "//components/os_crypt/browser:keychain_key_provider",
 +      "//components/os_crypt/webdeck:dev_keychain",
        "//components/policy/core/common:common_constants",
        "//components/remote_cocoa/app_shim",
        "//components/remote_cocoa/app_shim:features",
+@@ -3355,6 +3357,8 @@ source_set("browser") {
+       "//components/enterprise/device_trust/core/attestation/proto:interface_proto",
+     ]
+     deps += [
++      "//chrome/browser/ui/webui/webdeck:impl",
++      "//chrome/browser/webdeck:shell_host",
+       "//chrome/browser/browser_switcher",
+       "//chrome/browser/browser_switcher:impl",
+       "//chrome/browser/default_browser",
 diff --git a/chrome/browser/chrome_browser_interface_binders_webui.cc b/chrome/browser/chrome_browser_interface_binders_webui.cc
-index 8bc1daffbfa45..6e234c3a511bf 100644
+index 81e0eb37626f0..8278341e94915 100644
 --- a/chrome/browser/chrome_browser_interface_binders_webui.cc
 +++ b/chrome/browser/chrome_browser_interface_binders_webui.cc
-@@ -13,6 +13,8 @@
+@@ -18,6 +18,8 @@
  #include "chrome/browser/ui/webui/actor_internals/actor_internals_ui.h"
  #include "chrome/browser/ui/webui/bluetooth_internals/bluetooth_internals.mojom.h"
  #include "chrome/browser/ui/webui/bluetooth_internals/bluetooth_internals_ui.h"
 +#include "chrome/browser/ui/webui/webdeck/webdeck.mojom.h"
 +#include "chrome/browser/ui/webui/webdeck/webdeck_ui.h"
- #include "chrome/browser/ui/webui/chrome_finds_internals/chrome_finds_internals.mojom.h"
- #include "chrome/browser/ui/webui/chrome_finds_internals/chrome_finds_internals_ui.h"
  #include "chrome/browser/ui/webui/chrome_urls/chrome_urls_ui.h"
-@@ -184,6 +186,15 @@ void PopulateChromeWebUIFrameBindersPartsAllPlatforms(
+ #include "chrome/browser/ui/webui/connectors_internals/connectors_internals_ui.h"
+ #include "chrome/browser/ui/webui/content_settings/content_settings_internals.mojom.h"
+@@ -211,6 +213,15 @@ void PopulateChromeWebUIFrameBindersPartsAllPlatforms(
    RegisterWebUIControllerInterfaceBinder<::mojom::BluetoothInternalsHandler,
                                           BluetoothInternalsUI>(map);
  
@@ -56764,7 +56781,7 @@ index 8bc1daffbfa45..6e234c3a511bf 100644
        media::mojom::MediaEngagementScoreDetailsProvider, MediaEngagementUI>(
        map);
 diff --git a/chrome/browser/chrome_browser_main.cc b/chrome/browser/chrome_browser_main.cc
-index 86f985f073e88..92ce8e6e5bcb3 100644
+index 41b28743dfe52..97b92853180f1 100644
 --- a/chrome/browser/chrome_browser_main.cc
 +++ b/chrome/browser/chrome_browser_main.cc
 @@ -4,6 +4,10 @@
@@ -56777,8 +56794,8 @@ index 86f985f073e88..92ce8e6e5bcb3 100644
 +
  #include <memory>
  #include <string>
- #include <tuple>
-@@ -1144,6 +1148,13 @@ int ChromeBrowserMainParts::OnLocalStateLoaded(
+ #include <string_view>
+@@ -1193,6 +1197,13 @@ int ChromeBrowserMainParts::OnLocalStateLoaded(
    if (!base::PathService::Get(chrome::DIR_USER_DATA, &user_data_dir_)) {
      return CHROME_RESULT_CODE_MISSING_DATA;
    }
@@ -56793,20 +56810,20 @@ index 86f985f073e88..92ce8e6e5bcb3 100644
    auto* platform_management_service =
        policy::ManagementServiceFactory::GetForPlatform();
 diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
-index 00d54e849a832..9fc39d1784ad9 100644
+index 1289aceab092f..e8e636dfbf7d1 100644
 --- a/chrome/browser/chrome_content_browser_client.cc
 +++ b/chrome/browser/chrome_content_browser_client.cc
-@@ -579,6 +579,7 @@
- #include "chrome/browser/ui/waap/waap_utils.h"
+@@ -601,6 +601,7 @@
  #include "chrome/browser/ui/webui/chrome_content_browser_client_webui_part.h"
+ #include "chrome/browser/ui/webui/top_chrome/top_chrome_webui_user_profile.h"
  #include "chrome/browser/ui/webui/util/webui_util_desktop.h"
 +#include "chrome/browser/ui/webui/webdeck/webdeck_adblock.h"
  #include "chrome/browser/web_applications/isolated_web_apps/chrome_content_browser_client_isolated_web_apps_part.h"
  #include "chrome/browser/web_applications/isolated_web_apps/isolated_web_app_error_page.h"
  #include "chrome/browser/web_applications/isolated_web_apps/isolated_web_app_url_info.h"
-@@ -5988,6 +5989,12 @@ ChromeContentBrowserClient::CreateURLLoaderThrottles(
-   Profile* profile = Profile::FromBrowserContext(browser_context);
-   DCHECK(profile);
+@@ -6294,6 +6295,12 @@ ChromeContentBrowserClient::CreateURLLoaderThrottles(
+     return result;
+   }
  
 +  // WebDeck ad/tracker blocking. The throttle is installed only while the
 +  // pref is on, so a disabled blocker adds nothing to the per-request path.
@@ -56861,7 +56878,7 @@ index f2a3fe25fe45f..f0d5e7c0d6a6e 100644
    for (ContentsContainerView* contents_container_view :
         contents_container_views) {
 diff --git a/chrome/browser/global_keyboard_shortcuts_mac.mm b/chrome/browser/global_keyboard_shortcuts_mac.mm
-index 1bbe4c5fab656..b8bde816abbb1 100644
+index 4e41528d09564..743fead1d80e8 100644
 --- a/chrome/browser/global_keyboard_shortcuts_mac.mm
 +++ b/chrome/browser/global_keyboard_shortcuts_mac.mm
 @@ -114,6 +114,9 @@ const std::vector<KeyboardShortcutData>& GetShortcutsNotPresentInMainMenu() {
@@ -56875,10 +56892,10 @@ index 1bbe4c5fab656..b8bde816abbb1 100644
        {true,  true,  false, false, kVK_ANSI_LeftBracket,  IDC_SELECT_PREVIOUS_TAB},
        {false, false, true,  false, kVK_PageDown,          IDC_SELECT_NEXT_TAB},
 diff --git a/chrome/browser/prefs/browser_prefs.cc b/chrome/browser/prefs/browser_prefs.cc
-index b0923f5e9cd91..b89b6a047e18b 100644
+index 4d70dcc51931d..0c5046559b214 100644
 --- a/chrome/browser/prefs/browser_prefs.cc
 +++ b/chrome/browser/prefs/browser_prefs.cc
-@@ -103,6 +103,7 @@
+@@ -107,6 +107,7 @@
  #include "chrome/browser/ui/webui/ntp/new_tab_ui.h"
  #include "chrome/browser/ui/webui/policy/policy_ui.h"
  #include "chrome/browser/ui/webui/print_preview/policy_settings.h"
@@ -56886,19 +56903,19 @@ index b0923f5e9cd91..b89b6a047e18b 100644
  #include "chrome/browser/updates/announcement_notification/announcement_notification_service.h"
  #include "chrome/browser/webauthn/webauthn_pref_names.h"
  #include "chrome/common/buildflags.h"
-@@ -1778,6 +1779,7 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry,
+@@ -2139,6 +2140,7 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry,
    contextual_tasks::RegisterProfilePrefs(registry);
    registry->RegisterIntegerPref(prefs::kContextualTasksNextPanelOpenCount, 0);
    registry->RegisterBooleanPref(prefs::kCtrlTabMru, false);
 +  registry->RegisterBooleanPref(webdeck::kWebDeckAdblockEnabled, false);
    cross_device::RegisterProfilePrefs(registry);
+   device_signals::RegisterProfilePrefs(registry);
    enterprise::RegisterIdentifiersProfilePrefs(registry);
-   enterprise_connectors::RegisterProfilePrefs(registry);
 diff --git a/chrome/browser/profiles/profile_impl.cc b/chrome/browser/profiles/profile_impl.cc
-index 3af3b276af0e0..38fd56386fcf5 100644
+index 5683a13745480..45877da74f968 100644
 --- a/chrome/browser/profiles/profile_impl.cc
 +++ b/chrome/browser/profiles/profile_impl.cc
-@@ -444,7 +444,10 @@ void ProfileImpl::RegisterProfilePrefs(
+@@ -450,7 +450,10 @@ void ProfileImpl::RegisterProfilePrefs(
  #endif
  
    registry->RegisterBooleanPref(prefs::kForceEphemeralProfiles, false);
@@ -56911,10 +56928,10 @@ index 3af3b276af0e0..38fd56386fcf5 100644
    registry->RegisterBooleanPref(prefs::kShowCastIconInToolbar, false);
  #endif  // !BUILDFLAG(IS_ANDROID)
 diff --git a/chrome/browser/resources/BUILD.gn b/chrome/browser/resources/BUILD.gn
-index e66dc00a9a34f..07f1b4c2d2432 100644
+index 51c10fac386b8..4533f17a5a062 100644
 --- a/chrome/browser/resources/BUILD.gn
 +++ b/chrome/browser/resources/BUILD.gn
-@@ -47,6 +47,7 @@ group("resources") {
+@@ -59,6 +59,7 @@ group("resources") {
  
    if (!is_android) {
      public_deps += [
@@ -56922,29 +56939,8 @@ index e66dc00a9a34f..07f1b4c2d2432 100644
        ":app_icon_resources",
        ":dev_ui_paks",
        "about_sys:resources",
-diff --git a/chrome/browser/ui/BUILD.gn b/chrome/browser/ui/BUILD.gn
-index bd7c42556fa36..68623f5cae097 100644
---- a/chrome/browser/ui/BUILD.gn
-+++ b/chrome/browser/ui/BUILD.gn
-@@ -758,6 +758,8 @@ static_library("ui") {
-     "//chrome/browser/ui/webui/about:impl",
-     "//chrome/browser/ui/webui/accessibility",
-     "//chrome/browser/ui/webui/accessibility:impl",
-+    "//chrome/browser/ui/webui/webdeck:impl",
-+    "//chrome/browser/webdeck:shell_host",
-     "//chrome/browser/ui/webui/history",
-     "//chrome/browser/undo",
-     "//chrome/browser/updates/announcement_notification",
-@@ -1735,6 +1737,7 @@ static_library("ui") {
-       # TODO(crbug.com/364667551): It includes //c/b/ui/browser.h and
-       # //c/b/ui/browser_window.h.
-       "//chrome/browser/ui/webui/accessibility:impl",
-+    "//chrome/browser/ui/webui/webdeck:impl",
- 
-       # TODO(crbug.com/430013958): Remove this circular dependency when
-       # `translate_bubble_factory.cc` stop including c/b/ui/browser_window.h.
 diff --git a/chrome/browser/ui/browser_command_controller.cc b/chrome/browser/ui/browser_command_controller.cc
-index 3f62ffd338d63..79639ca48c1de 100644
+index 9c46985bfe366..87a84793fc681 100644
 --- a/chrome/browser/ui/browser_command_controller.cc
 +++ b/chrome/browser/ui/browser_command_controller.cc
 @@ -6,6 +6,8 @@
@@ -56955,8 +56951,8 @@ index 3f62ffd338d63..79639ca48c1de 100644
 +
  #include <algorithm>
  #include <string>
- 
-@@ -620,11 +622,17 @@ void BrowserCommandController::ShowCustomizeChromeSidePanel(
+ #include <string_view>
+@@ -649,11 +651,17 @@ void BrowserCommandController::ShowCustomizeChromeSidePanel(
  // BrowserCommandController, CommandUpdater implementation:
  
  bool BrowserCommandController::SupportsCommand(int id) const {
@@ -56976,8 +56972,8 @@ index 3f62ffd338d63..79639ca48c1de 100644
  }
  
  bool BrowserCommandController::ExecuteCommandWithDispositionAndContext(
-@@ -632,6 +640,13 @@ bool BrowserCommandController::ExecuteCommandWithDispositionAndContext(
-     WindowOpenDisposition disposition,
+@@ -661,6 +669,13 @@ bool BrowserCommandController::ExecuteCommandWithDispositionAndContext(
+     ui::mojom::WindowOpenDisposition disposition,
      std::optional<actions::ActionInvocationContext> context,
      base::TimeTicks time_stamp) {
 +  // WebDeck: a window whose shell owns this command (new tab, close tab, tab
@@ -56990,7 +56986,7 @@ index 3f62ffd338d63..79639ca48c1de 100644
    if (!SupportsCommand(id) || !IsCommandEnabled(id)) {
      return false;
    }
-@@ -1741,6 +1756,9 @@ void BrowserCommandController::InitCommandState() {
+@@ -1840,6 +1855,9 @@ void BrowserCommandController::InitCommandState() {
    // Window management commands
    command_updater_->UpdateCommandEnabled(IDC_CLOSE_WINDOW, true);
    command_updater_->UpdateCommandEnabled(IDC_NEW_TAB, true);
@@ -57001,18 +56997,18 @@ index 3f62ffd338d63..79639ca48c1de 100644
    command_updater_->UpdateCommandEnabled(
        IDC_DUPLICATE_TAB,
 diff --git a/chrome/browser/ui/browser_commands.cc b/chrome/browser/ui/browser_commands.cc
-index b1cbee4f63c62..c5f10a62b5668 100644
+index 99a8ccd83b4f7..30b17511b3145 100644
 --- a/chrome/browser/ui/browser_commands.cc
 +++ b/chrome/browser/ui/browser_commands.cc
-@@ -15,6 +15,7 @@
+@@ -16,6 +16,7 @@
  #include "base/check.h"
  #include "base/check_deref.h"
  #include "base/command_line.h"
 +#include "chrome/common/chrome_switches.h"
  #include "base/feature_list.h"
+ #include "base/functional/bind.h"
  #include "base/i18n/rtl.h"
- #include "base/memory/scoped_refptr.h"
-@@ -941,6 +942,12 @@ BrowserWindowInterface* OpenEmptyWindow(Profile* profile,
+@@ -974,6 +975,12 @@ BrowserWindowInterface* OpenEmptyWindow(Profile* profile,
    BrowserWindowCreateParams params(BrowserWindowInterface::TYPE_NORMAL, profile,
                                     true);
    params.should_trigger_session_restore = should_trigger_session_restore;
@@ -57023,13 +57019,13 @@ index b1cbee4f63c62..c5f10a62b5668 100644
 +  params.is_webdeck_window =
 +      !base::CommandLine::ForCurrentProcess()->HasSwitch(switches::kNoWebDeck);
  
-   base::TimeTicks now = base::TimeTicks::Now();
-   BrowserWindowInterface* browser = CreateBrowserWindow(std::move(params));
+   BrowserWindowInterface* browser =
+       waap::CreateBrowserWindowAndRecordCreationSource(
 diff --git a/chrome/browser/ui/browser_window/internal/browser_window_features.cc b/chrome/browser/ui/browser_window/internal/browser_window_features.cc
-index 72ff7572d05cd..dc4fb2aac8184 100644
+index e17f060cb05d7..c36587b4d3b58 100644
 --- a/chrome/browser/ui/browser_window/internal/browser_window_features.cc
 +++ b/chrome/browser/ui/browser_window/internal/browser_window_features.cc
-@@ -319,6 +319,9 @@ void BrowserWindowFeatures::Init(BrowserWindowInterface* browser) {
+@@ -325,6 +325,9 @@ void BrowserWindowFeatures::Init(BrowserWindowInterface* browser) {
            BrowserInitState::From(browser)
                ->browser_window_create_params()
                .is_trusted_source,
@@ -57040,10 +57036,10 @@ index 72ff7572d05cd..dc4fb2aac8184 100644
  
    side_panel_registry_ =
 diff --git a/chrome/browser/ui/browser_window/public/create_browser_window.h b/chrome/browser/ui/browser_window/public/create_browser_window.h
-index c6e44f9a4bc26..10d5960d2605b 100644
+index 0bf187196b16b..053953bd8e5bc 100644
 --- a/chrome/browser/ui/browser_window/public/create_browser_window.h
 +++ b/chrome/browser/ui/browser_window/public/create_browser_window.h
-@@ -99,6 +99,13 @@ struct BrowserWindowCreateParams {
+@@ -100,6 +100,13 @@ struct BrowserWindowCreateParams {
    // case some security UI may not be shown.
    bool is_trusted_source = false;
  
@@ -57058,7 +57054,7 @@ index c6e44f9a4bc26..10d5960d2605b 100644
    std::string app_name;
  
 diff --git a/chrome/browser/ui/cocoa/accelerators_cocoa.mm b/chrome/browser/ui/cocoa/accelerators_cocoa.mm
-index 12d6be60e250e..8ae9b78a60cfd 100644
+index 7182077016dc6..538462c997489 100644
 --- a/chrome/browser/ui/cocoa/accelerators_cocoa.mm
 +++ b/chrome/browser/ui/cocoa/accelerators_cocoa.mm
 @@ -51,7 +51,9 @@ const struct AcceleratorMapping {
@@ -57073,10 +57069,10 @@ index 12d6be60e250e..8ae9b78a60cfd 100644
      {IDC_SHOW_HISTORY, ui::EF_COMMAND_DOWN, ui::VKEY_Y},
      {IDC_VIEW_SOURCE, ui::EF_COMMAND_DOWN | ui::EF_ALT_DOWN, ui::VKEY_U},
 diff --git a/chrome/browser/ui/cocoa/main_menu_builder.mm b/chrome/browser/ui/cocoa/main_menu_builder.mm
-index 1d8c774ed5766..4f6819411bc05 100644
+index 5e507eb268a57..f29eec54596e3 100644
 --- a/chrome/browser/ui/cocoa/main_menu_builder.mm
 +++ b/chrome/browser/ui/cocoa/main_menu_builder.mm
-@@ -69,12 +69,11 @@ NSMenuItem* BuildAppMenu(NSApplication* nsapp,
+@@ -56,12 +56,11 @@ NSMenuItem* BuildAppMenu(NSApplication* nsapp,
                    .tag(IDC_ABOUT)
                    .target(app_delegate)
                    .action(@selector(orderFrontStandardAboutPanel:)),
@@ -57094,7 +57090,7 @@ index 1d8c774ed5766..4f6819411bc05 100644
                Item(IDS_PREFERENCES)
                    .command_id(IDC_WEB_APP_SETTINGS)
                    .remove_if(!is_pwa),
-@@ -178,6 +177,21 @@ NSMenuItem* BuildFileMenu(NSApplication* nsapp,
+@@ -165,6 +164,21 @@ NSMenuItem* BuildFileMenu(NSApplication* nsapp,
                    .command_id(IDC_BASIC_PRINT)
                    .is_alternate()
                    .remove_if(is_pwa),
@@ -57117,10 +57113,10 @@ index 1d8c774ed5766..4f6819411bc05 100644
            .Build();
    // clang-format on
 diff --git a/chrome/browser/ui/startup/startup_browser_creator_impl.cc b/chrome/browser/ui/startup/startup_browser_creator_impl.cc
-index 332a48ebee92f..ab7dc6bc8e3e4 100644
+index 76fae29e58107..f726b141935f3 100644
 --- a/chrome/browser/ui/startup/startup_browser_creator_impl.cc
 +++ b/chrome/browser/ui/startup/startup_browser_creator_impl.cc
-@@ -337,6 +337,12 @@ BrowserWindowInterface* StartupBrowserCreatorImpl::OpenTabsInBrowser(
+@@ -356,6 +356,12 @@ BrowserWindowInterface* StartupBrowserCreatorImpl::OpenTabsInBrowser(
      BrowserWindowCreateParams params(profile_, false);
      params.creation_source =
          BrowserWindowCreateParams::CreationSource::kStartupCreator;
@@ -57133,7 +57129,7 @@ index 332a48ebee92f..ab7dc6bc8e3e4 100644
  #if BUILDFLAG(IS_LINUX)
      params.startup_id = startup_id;
  #endif
-@@ -357,11 +363,22 @@ BrowserWindowInterface* StartupBrowserCreatorImpl::OpenTabsInBrowser(
+@@ -369,11 +375,22 @@ BrowserWindowInterface* StartupBrowserCreatorImpl::OpenTabsInBrowser(
    }
    CHECK(profile_);
  
@@ -57157,7 +57153,7 @@ index 332a48ebee92f..ab7dc6bc8e3e4 100644
      // We skip URLs that we'd have to launch an external protocol handler for.
      // This avoids us getting into an infinite loop asking ourselves to open
      // a URL, should the handler be (incorrectly) configured to be us. Anyone
-@@ -561,6 +578,17 @@ void StartupBrowserCreatorImpl::DetermineURLsAndLaunch(
+@@ -575,6 +592,17 @@ void StartupBrowserCreatorImpl::DetermineURLsAndLaunch(
        StartupBrowserCreator::GetSessionStartupPref(*command_line_, profile_),
        behavior_options);
  
@@ -57176,10 +57172,10 @@ index 332a48ebee92f..ab7dc6bc8e3e4 100644
        restore_tabbed_browser ? SessionRestore::RESTORE_BROWSER : 0;
    if (behavior == BrowserOpenBehavior::SYNCHRONOUS_RESTORE) {
 diff --git a/chrome/browser/ui/views/frame/browser_native_widget_mac.mm b/chrome/browser/ui/views/frame/browser_native_widget_mac.mm
-index fd63fdec82640..7a404a288e863 100644
+index 261d99025282d..61b287bd2c06d 100644
 --- a/chrome/browser/ui/views/frame/browser_native_widget_mac.mm
 +++ b/chrome/browser/ui/views/frame/browser_native_widget_mac.mm
-@@ -23,6 +23,7 @@
+@@ -27,6 +27,7 @@
  #include "chrome/browser/ui/browser_actions.h"
  #include "chrome/browser/ui/browser_command_controller.h"
  #include "chrome/browser/ui/browser_commands.h"
@@ -57187,7 +57183,7 @@ index fd63fdec82640..7a404a288e863 100644
  #include "chrome/browser/ui/browser_window/public/browser_window_features.h"
  #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
  #import "chrome/browser/ui/cocoa/browser_window_command_handler.h"
-@@ -252,6 +253,22 @@ int32_t BrowserNativeWidgetMac::SheetOffsetY() {
+@@ -276,6 +277,22 @@ int32_t BrowserNativeWidgetMac::SheetOffsetY() {
  void BrowserNativeWidgetMac::GetWindowFrameTitlebarHeight(
      bool* override_titlebar_height,
      float* titlebar_height) {
@@ -57211,18 +57207,18 @@ index fd63fdec82640..7a404a288e863 100644
        browser_view_->browser_widget()->GetFrameView()) {
      *override_titlebar_height = true;
 diff --git a/chrome/browser/ui/views/frame/browser_root_view.cc b/chrome/browser/ui/views/frame/browser_root_view.cc
-index e76865ea1ed81..5176d43ac0a42 100644
+index af2b797c5936c..209e7f6efb4b2 100644
 --- a/chrome/browser/ui/views/frame/browser_root_view.cc
 +++ b/chrome/browser/ui/views/frame/browser_root_view.cc
-@@ -28,6 +28,7 @@
+@@ -30,6 +30,7 @@
  #include "chrome/browser/ui/tabs/tab_strip_model.h"
  #include "chrome/browser/ui/tabs/tab_strip_user_gesture_details.h"
  #include "chrome/browser/ui/views/frame/browser_view.h"
 +#include "chrome/browser/webdeck/webdeck_shell_host.h"
  #include "chrome/browser/ui/views/frame/browser_widget.h"
- #include "chrome/browser/ui/views/frame/horizontal_tab_strip_region_view.h"
- #include "chrome/browser/ui/views/frame/tab_strip_region_view.h"
-@@ -624,6 +625,37 @@ void BrowserRootView::NavigateToDroppedUrls(
+ #include "chrome/browser/ui/views/toolbar/toolbar_view.h"
+ #include "components/omnibox/browser/autocomplete_classifier.h"
+@@ -638,6 +639,37 @@ void BrowserRootView::NavigateToDroppedUrls(
    // Phase two: Create one tab for each remaining dropped URL, in reverse order.
    // This preserves the ordering of the dropped URLs.
  
@@ -57261,10 +57257,10 @@ index e76865ea1ed81..5176d43ac0a42 100644
    CHECK(!urls.empty());
    int insertion_index = drop_info->index->index;
 diff --git a/chrome/browser/ui/views/frame/browser_view.cc b/chrome/browser/ui/views/frame/browser_view.cc
-index f9b1d3de0545b..8c283ef4f5c64 100644
+index bac0151e6196b..7f2e7744acbfd 100644
 --- a/chrome/browser/ui/views/frame/browser_view.cc
 +++ b/chrome/browser/ui/views/frame/browser_view.cc
-@@ -4740,6 +4740,25 @@ int BrowserView::NonClientHitTest(const gfx::Point& point) {
+@@ -4885,6 +4885,25 @@ int BrowserView::NonClientHitTest(const gfx::Point& point) {
      }
    }
  
@@ -57291,7 +57287,7 @@ index f9b1d3de0545b..8c283ef4f5c64 100644
    // otherwise within the bounds of this view, the point is considered to be
    // within the client area.
 diff --git a/chrome/browser/ui/views/frame/contents_container_view.cc b/chrome/browser/ui/views/frame/contents_container_view.cc
-index 6c1080488d4d3..8141290740b98 100644
+index a4780823228f9..1b1fed879a2fe 100644
 --- a/chrome/browser/ui/views/frame/contents_container_view.cc
 +++ b/chrome/browser/ui/views/frame/contents_container_view.cc
 @@ -18,9 +18,14 @@
@@ -57309,7 +57305,15 @@ index 6c1080488d4d3..8141290740b98 100644
  #include "chrome/browser/ui/views/frame/contents_capture_border_view.h"
  #include "chrome/browser/ui/views/frame/contents_container_outline.h"
  #include "chrome/browser/ui/views/frame/contents_separator.h"
-@@ -45,6 +50,8 @@
+@@ -33,6 +38,7 @@
+ #include "chrome/browser/ui/views/new_tab_footer/footer_web_view.h"
+ #include "chrome/common/chrome_features.h"
+ #include "components/search/ntp_features.h"
++#include "components/tabs/public/tab_interface.h"
+ #include "content/public/browser/web_contents.h"
+ #include "ui/accessibility/accessibility_features.h"
+ #include "ui/base/metadata/metadata_impl_macros.h"
+@@ -45,6 +51,8 @@
  #include "ui/views/layout/fill_layout.h"
  #include "ui/views/layout/proposed_layout.h"
  #include "ui/views/metadata/view_factory.h"
@@ -57318,7 +57322,7 @@ index 6c1080488d4d3..8141290740b98 100644
  #include "ui/views/view.h"
  #include "ui/views/view_class_properties.h"
  #include "ui/views/widget/widget.h"
-@@ -57,9 +64,60 @@ namespace {
+@@ -57,9 +65,60 @@ namespace {
  constexpr int kSplitViewContentPadding = 4;
  constexpr int kNewTabFooterSeparatorHeight = 1;
  constexpr int kNewTabFooterHeight = 56;
@@ -57380,7 +57384,7 @@ index 6c1080488d4d3..8141290740b98 100644
      : browser_view_(browser_view),
        web_contents_modal_dialog_host_(browser_view_, this) {
    SetLayoutManager(std::make_unique<views::DelegatingLayoutManager>(this));
-@@ -81,6 +139,38 @@ ContentsContainerView::ContentsContainerView(BrowserView* browser_view)
+@@ -82,6 +141,38 @@ ContentsContainerView::ContentsContainerView(BrowserView* browser_view)
  
    toast_anchor_view_ = AddChildView(std::make_unique<views::View>());
  
@@ -57419,7 +57423,7 @@ index 6c1080488d4d3..8141290740b98 100644
    contents_view_ = AddChildView(
        std::make_unique<ContentsWebView>(browser_view->GetProfile()));
    contents_view_->SetID(VIEW_ID_TAB_CONTAINER);
-@@ -171,6 +261,10 @@ ContentsContainerView::ContentsContainerView(BrowserView* browser_view)
+@@ -168,6 +259,10 @@ ContentsContainerView::ContentsContainerView(BrowserView* browser_view)
    view_bounds_observer_.Observe(contents_view_);
  }
  
@@ -57430,7 +57434,7 @@ index 6c1080488d4d3..8141290740b98 100644
  ContentsContainerView::~ContentsContainerView() {
    indigo_overlay_view_ = nullptr;
    // read_anything_immersive_overlay_view_ holds a raw_ptr to
-@@ -355,6 +449,59 @@ void ContentsContainerView::SetContentsResizingStrategy(
+@@ -354,6 +449,61 @@ void ContentsContainerView::SetContentsResizingStrategy(
    InvalidateLayout();
  }
  
@@ -57456,7 +57460,9 @@ index 6c1080488d4d3..8141290740b98 100644
 +    // shell has measured).
 +    secondary_contents_view_->SetBoundsRect(gfx::Rect());
 +    secondary_contents_view_->SetVisible(true);
-+    if (auto* sad_tab_helper = SadTabHelper::FromWebContents(contents)) {
++    // Chromium 159 keys SadTabHelper off the tab, not its WebContents.
++    tabs::TabInterface* tab = tabs::TabInterface::MaybeGetFromContents(contents);
++    if (auto* sad_tab_helper = tab ? SadTabHelper::From(tab) : nullptr) {
 +      sad_tab_helper->ReinstallInWebView();
 +    }
 +  } else {
@@ -57490,7 +57496,7 @@ index 6c1080488d4d3..8141290740b98 100644
  void ContentsContainerView::ApplyWatermarkSettings(
      const std::string& watermark_text,
      SkColor fill_color,
-@@ -448,6 +595,16 @@ void ContentsContainerView::SetRoundedCorners(
+@@ -447,6 +597,16 @@ void ContentsContainerView::SetRoundedCorners(
    UpdateBorderRoundedCorners();
  }
  
@@ -57507,7 +57513,7 @@ index 6c1080488d4d3..8141290740b98 100644
  void ContentsContainerView::UpdateContentsClip() {
    bool changed =
        contents_view_->holder()->SetNativeViewClipRect(contents_clip_rect_);
-@@ -489,6 +646,20 @@ views::ProposedLayout ContentsContainerView::CalculateProposedLayout(
+@@ -488,6 +648,20 @@ views::ProposedLayout ContentsContainerView::CalculateProposedLayout(
                                          &non_devtools_contents_bounds);
    gfx::Rect contents_view_bounds = non_devtools_contents_bounds;
  
@@ -57528,7 +57534,7 @@ index 6c1080488d4d3..8141290740b98 100644
    // DevTools cares about the specific position, so we have to compensate RTL
    // layout here.
    layouts.child_layouts.emplace_back(
-@@ -500,6 +671,14 @@ views::ProposedLayout ContentsContainerView::CalculateProposedLayout(
+@@ -499,6 +673,14 @@ views::ProposedLayout ContentsContainerView::CalculateProposedLayout(
        GetMirroredRect(devtools_bounds),
        views::SizeBounds(full_contents_bounds.size()));
  
@@ -57543,7 +57549,7 @@ index 6c1080488d4d3..8141290740b98 100644
    if (new_tab_footer_view_) {
      gfx::Rect footer_separator_rect, footer_rect;
      if (new_tab_footer_view_->GetVisible()) {
-@@ -527,6 +706,21 @@ views::ProposedLayout ContentsContainerView::CalculateProposedLayout(
+@@ -526,6 +708,21 @@ views::ProposedLayout ContentsContainerView::CalculateProposedLayout(
    layouts.child_layouts.emplace_back(
        contents_view_.get(), contents_view_->GetVisible(), contents_rect);
  
@@ -57692,11 +57698,11 @@ index e3ae9d104db2d..4e20d6caeeac6 100644
  };
  
 diff --git a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
-index 75f02715c7af1..d089f970a7563 100644
+index 87b2cca2a37cf..306443941f57d 100644
 --- a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
 +++ b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
-@@ -1581,10 +1581,19 @@ void BrowserViewTabbedLayoutImpl::DoPostLayoutVisualAdjustments(
-     frame_color.opacity = 0.0f;
+@@ -1852,10 +1852,19 @@ void BrowserViewTabbedLayoutImpl::DoPostLayoutVisualAdjustments(
+     views().organizer_tray->UpdatePanelClipAndShadow();
    }
  
 +  // A WebDeck window suppresses the toolbar and the rest of the top chrome, so
@@ -57719,10 +57725,10 @@ index 75f02715c7af1..d089f970a7563 100644
    // Set toolbar corners.
    CustomCornersBackground::Corners toolbar_corners;
 diff --git a/chrome/browser/ui/views/frame/multi_contents_view.cc b/chrome/browser/ui/views/frame/multi_contents_view.cc
-index 54069adbee055..2e3bc6ec8a059 100644
+index a756f076ffce5..22632bfd298a5 100644
 --- a/chrome/browser/ui/views/frame/multi_contents_view.cc
 +++ b/chrome/browser/ui/views/frame/multi_contents_view.cc
-@@ -75,8 +75,9 @@ MultiContentsView::MultiContentsView(
+@@ -78,8 +78,9 @@ MultiContentsView::MultiContentsView(
    background_view_ =
        AddChildView(std::make_unique<MultiContentsBackgroundView>(browser_view));
  
@@ -57734,7 +57740,7 @@ index 54069adbee055..2e3bc6ec8a059 100644
    contents_container_views_[0]
        ->contents_view()
        ->set_is_primary_web_contents_for_window(true);
-@@ -84,8 +85,9 @@ MultiContentsView::MultiContentsView(
+@@ -87,8 +88,9 @@ MultiContentsView::MultiContentsView(
    resize_area_ = AddChildView(std::make_unique<MultiContentsResizeArea>(this));
    resize_area_->SetVisible(false);
  
@@ -57747,7 +57753,7 @@ index 54069adbee055..2e3bc6ec8a059 100644
  
    drop_target_view_ =
 diff --git a/chrome/browser/ui/views/tab_contents/chrome_web_contents_view_delegate_views_mac.mm b/chrome/browser/ui/views/tab_contents/chrome_web_contents_view_delegate_views_mac.mm
-index 564c8c000c5be..c26d0f1259b93 100644
+index afd469eb01d47..9f33c92dfe51d 100644
 --- a/chrome/browser/ui/views/tab_contents/chrome_web_contents_view_delegate_views_mac.mm
 +++ b/chrome/browser/ui/views/tab_contents/chrome_web_contents_view_delegate_views_mac.mm
 @@ -7,6 +7,8 @@
@@ -57770,7 +57776,7 @@ index 564c8c000c5be..c26d0f1259b93 100644
  #include "components/remote_cocoa/browser/window.h"
  #include "components/tabs/public/tab_interface.h"
  #include "content/public/browser/browser_context.h"
-@@ -164,9 +170,88 @@ bool ChromeWebContentsViewDelegateViewsMac::TakeFocus(bool reverse) {
+@@ -186,9 +192,88 @@ bool ChromeWebContentsViewDelegateViewsMac::TakeFocus(bool reverse) {
    return GetFocusHelper()->TakeFocus(reverse);
  }
  
@@ -57829,7 +57835,7 @@ index 564c8c000c5be..c26d0f1259b93 100644
 +        for (auto it = unclaimed.rbegin(); it != unclaimed.rend(); ++it) {
 +          NavigateParams params(window, net::FilePathToFileURL(*it),
 +                                ui::PAGE_TRANSITION_LINK);
-+          params.disposition = WindowOpenDisposition::NEW_FOREGROUND_TAB;
++          params.disposition = WindowOpenDisposition::kNewForegroundTab;
 +          params.window_action = NavigateParams::WindowAction::kShowWindow;
 +          Navigate(&params);
 +        }
@@ -57860,11 +57866,11 @@ index 564c8c000c5be..c26d0f1259b93 100644
  }
  
 diff --git a/chrome/browser/ui/webui/BUILD.gn b/chrome/browser/ui/webui/BUILD.gn
-index 9ba5323722b00..0404825ab7978 100644
+index c56b156d64f18..63edf8d508fcb 100644
 --- a/chrome/browser/ui/webui/BUILD.gn
 +++ b/chrome/browser/ui/webui/BUILD.gn
-@@ -62,6 +62,7 @@ source_set("configs") {
-     "//chrome/browser/ui",
+@@ -53,6 +53,7 @@ source_set("configs") {
+     "//chrome/browser/glic",
      "//chrome/browser/ui/webui/about",
      "//chrome/browser/ui/webui/accessibility",
 +    "//chrome/browser/ui/webui/webdeck",
@@ -57872,10 +57878,10 @@ index 9ba5323722b00..0404825ab7978 100644
      "//chrome/browser/ui/webui/autofill_and_password_manager_internals",
      "//chrome/browser/ui/webui/bluetooth_internals",
 diff --git a/chrome/browser/ui/webui/chrome_web_ui_configs.cc b/chrome/browser/ui/webui/chrome_web_ui_configs.cc
-index 8e1786d0f63bf..2aab5096e05b3 100644
+index 4503ab6e3466f..dbc1fe97a7c32 100644
 --- a/chrome/browser/ui/webui/chrome_web_ui_configs.cc
 +++ b/chrome/browser/ui/webui/chrome_web_ui_configs.cc
-@@ -13,6 +13,7 @@
+@@ -14,6 +14,7 @@
  #include "chrome/browser/optimization_guide/optimization_guide_internals_ui.h"
  #include "chrome/browser/ui/webui/about/about_ui.h"
  #include "chrome/browser/ui/webui/accessibility/accessibility_ui.h"
@@ -57883,7 +57889,7 @@ index 8e1786d0f63bf..2aab5096e05b3 100644
  #include "chrome/browser/ui/webui/actor_internals/actor_internals_ui.h"
  #include "chrome/browser/ui/webui/autofill_and_password_manager_internals/autofill_internals_ui.h"
  #include "chrome/browser/ui/webui/autofill_and_password_manager_internals/password_manager_internals_ui.h"
-@@ -259,6 +260,7 @@ void RegisterChromeWebUIConfigs() {
+@@ -278,6 +279,7 @@ void RegisterChromeWebUIConfigs() {
    map.AddWebUIConfig(std::make_unique<chrome_urls::ChromeUrlsUIConfig>());
    map.AddWebUIConfig(std::make_unique<chromeos::DeviceLogUIConfig>());
    map.AddWebUIConfig(std::make_unique<CrashesUIConfig>());
@@ -57892,7 +57898,7 @@ index 8e1786d0f63bf..2aab5096e05b3 100644
    map.AddWebUIConfig(std::make_unique<ActorInternalsUIConfig>());
    map.AddWebUIConfig(std::make_unique<ComponentsUIConfig>());
 diff --git a/chrome/browser/ui/window_feature_controller/window_feature_controller.cc b/chrome/browser/ui/window_feature_controller/window_feature_controller.cc
-index ec7bd3ea6cd00..c5d7436d5f50e 100644
+index 438022226545d..287c53b07e2e2 100644
 --- a/chrome/browser/ui/window_feature_controller/window_feature_controller.cc
 +++ b/chrome/browser/ui/window_feature_controller/window_feature_controller.cc
 @@ -17,11 +17,13 @@ WindowFeatureController::WindowFeatureController(
@@ -57909,7 +57915,7 @@ index ec7bd3ea6cd00..c5d7436d5f50e 100644
        scoped_unowned_user_data_(host, *this) {}
  
  WindowFeatureController::~WindowFeatureController() = default;
-@@ -166,6 +168,22 @@ bool WindowFeatureController::PictureInPictureBrowserSupportsWindowFeature(
+@@ -166,6 +168,22 @@ bool WindowFeatureController::FloatingBrowserSupportsWindowFeature(
  bool WindowFeatureController::SupportsWindowFeatureImpl(
      WindowFeature feature,
      bool check_can_support) const {
@@ -57933,7 +57939,7 @@ index ec7bd3ea6cd00..c5d7436d5f50e 100644
      case BrowserWindowInterface::Type::TYPE_NORMAL:
        return NormalBrowserSupportsWindowFeature(feature, check_can_support);
 diff --git a/chrome/browser/ui/window_feature_controller/window_feature_controller.h b/chrome/browser/ui/window_feature_controller/window_feature_controller.h
-index 7c203d12c129f..e54667bc9c6c7 100644
+index 3e12ea5d95fe1..d9a375b927995 100644
 --- a/chrome/browser/ui/window_feature_controller/window_feature_controller.h
 +++ b/chrome/browser/ui/window_feature_controller/window_feature_controller.h
 @@ -38,6 +38,7 @@ class WindowFeatureController {
@@ -57944,7 +57950,7 @@ index 7c203d12c129f..e54667bc9c6c7 100644
        ui::UnownedUserDataHost& host);
    ~WindowFeatureController();
  
-@@ -92,6 +93,8 @@ class WindowFeatureController {
+@@ -91,6 +92,8 @@ class WindowFeatureController {
  
    const BrowserWindowInterface::Type browser_type_;
    const bool is_trusted_source_;
@@ -57954,10 +57960,10 @@ index 7c203d12c129f..e54667bc9c6c7 100644
    ui::ScopedUnownedUserData<WindowFeatureController> scoped_unowned_user_data_;
  };
 diff --git a/chrome/chrome_paks.gni b/chrome/chrome_paks.gni
-index 7274b66570dd1..49c29c3823177 100644
+index 631fbe8903872..1d2430848ca9e 100644
 --- a/chrome/chrome_paks.gni
 +++ b/chrome/chrome_paks.gni
-@@ -187,6 +187,10 @@ template("chrome_extra_paks") {
+@@ -211,6 +211,10 @@ template("chrome_extra_paks") {
        sources += invoker.additional_paks
      }
  
@@ -57968,45 +57974,32 @@ index 7274b66570dd1..49c29c3823177 100644
      if (enable_extensions_core) {
        sources += [
          "$root_gen_dir/chrome/component_extension_resources.pak",
-diff --git a/chrome/common/chrome_switches.cc b/chrome/common/chrome_switches.cc
-index 018b68347edca..63b439f84ce56 100644
---- a/chrome/common/chrome_switches.cc
-+++ b/chrome/common/chrome_switches.cc
-@@ -731,6 +731,16 @@ const char kWebRtcIPHandlingPolicy[] = "webrtc-ip-handling-policy";
+diff --git a/chrome/common/chrome_switches.h b/chrome/common/chrome_switches.h
+index 016504b429605..59442dddc8f96 100644
+--- a/chrome/common/chrome_switches.h
++++ b/chrome/common/chrome_switches.h
+@@ -816,6 +816,16 @@ inline constexpr char kWebRtcIPHandlingPolicy[] = "webrtc-ip-handling-policy";
  // Force What's New on Desktop to request from the staging environment.
- const char kWhatsNewUseStaging[] = "whats-new-use-staging";
+ inline constexpr char kWhatsNewUseStaging[] = "whats-new-use-staging";
  
 +// Launch a WebDeck window: the WebDeck shell (chrome://webdeck) owns the whole
 +// window, with no native tab strip or toolbar. WebDeck mode is the DEFAULT for
 +// this branded build (see startup_browser_creator_impl.cc); this switch is kept
 +// for explicitness/compatibility and is a no-op when already default-on.
-+const char kWebDeck[] = "webdeck";
++inline constexpr char kWebDeck[] = "webdeck";
 +
 +// Opt OUT of WebDeck mode and launch as a plain Chromium window (native tab
 +// strip + toolbar). For debugging the underlying browser without the shell.
-+const char kNoWebDeck[] = "no-webdeck";
++inline constexpr char kNoWebDeck[] = "no-webdeck";
 +
  // Specify the initial window user title: --window-name="My custom title"
- const char kWindowName[] = "window-name";
+ inline constexpr char kWindowName[] = "window-name";
  
-diff --git a/chrome/common/chrome_switches.h b/chrome/common/chrome_switches.h
-index 66700a4b9f4f8..5b8672b49fd2a 100644
---- a/chrome/common/chrome_switches.h
-+++ b/chrome/common/chrome_switches.h
-@@ -212,6 +212,8 @@ extern const char kWebRtcRemoteEventLogUploadDelayMs[];
- extern const char kWebRtcRemoteEventLogUploadNoSuppression[];
- extern const char kWebRtcIPHandlingPolicy[];
- extern const char kWhatsNewUseStaging[];
-+extern const char kWebDeck[];
-+extern const char kNoWebDeck[];
- extern const char kWindowName[];
- extern const char kWindowPosition[];
- extern const char kWindowSize[];
 diff --git a/chrome/common/webui_url_constants.h b/chrome/common/webui_url_constants.h
-index 329de0b6b578b..6bbaad1c6f16f 100644
+index 0ef7979f77d8c..29eb002b78728 100644
 --- a/chrome/common/webui_url_constants.h
 +++ b/chrome/common/webui_url_constants.h
-@@ -357,6 +357,12 @@ inline constexpr char kChromeUIUserEducationInternalsHost[] =
+@@ -361,6 +361,12 @@ inline constexpr char kChromeUIUserEducationInternalsHost[] =
      "user-education-internals";
  inline constexpr char kChromeUIUserEducationInternalsURL[] =
      "chrome://user-education-internals";
@@ -58020,10 +58013,10 @@ index 329de0b6b578b..6bbaad1c6f16f 100644
  inline constexpr char kChromeUIVersionURL[] = "chrome://version/";
  inline constexpr char16_t kChromeUIVersionURL16[] = u"chrome://version/";
 diff --git a/components/os_crypt/common/BUILD.gn b/components/os_crypt/common/BUILD.gn
-index 3128f3ac6df25..dba8d745f8f94 100644
+index 10db0687101b6..6bb0590200e2f 100644
 --- a/components/os_crypt/common/BUILD.gn
 +++ b/components/os_crypt/common/BUILD.gn
-@@ -15,6 +15,7 @@ if (is_apple) {
+@@ -25,6 +25,7 @@ if (is_apple) {
      deps = [
        "//base",
        "//build:branding_buildflags",
@@ -58032,18 +58025,18 @@ index 3128f3ac6df25..dba8d745f8f94 100644
      ]
    }
 diff --git a/components/os_crypt/common/keychain_password_mac.mm b/components/os_crypt/common/keychain_password_mac.mm
-index f240dc22ee391..770c473ffd994 100644
+index 212b930952144..f00b9e86f349e 100644
 --- a/components/os_crypt/common/keychain_password_mac.mm
 +++ b/components/os_crypt/common/keychain_password_mac.mm
-@@ -18,6 +18,7 @@
+@@ -15,6 +15,7 @@
+ #include "base/rand_util.h"
  #include "base/strings/string_view_util.h"
- #include "base/types/expected.h"
  #include "build/branding_buildflags.h"
 +#include "components/os_crypt/webdeck/dev_keychain.h"
  #include "crypto/apple/keychain_v2.h"
  #include "third_party/abseil-cpp/absl/cleanup/cleanup.h"
  
-@@ -126,6 +127,17 @@ KeychainPassword::KeychainPassword(KeychainV2& keychain)
+@@ -89,6 +90,16 @@ KeychainPassword::KeychainPassword(KeychainV2& keychain)
  KeychainPassword::~KeychainPassword() = default;
  
  std::string KeychainPassword::GetPassword() const {
@@ -58057,15 +58050,14 @@ index f240dc22ee391..770c473ffd994 100644
 +      return dev_password;
 +    }
 +  }
-+
-   auto password =
-       GetPasswordImpl(*keychain_, GetServiceName(), GetAccountName());
- 
+   FindGenericPasswordResult uma_result;
+   absl::Cleanup log_uma_result = [&uma_result] {
+     base::UmaHistogramEnumeration("OSCrypt.Mac.FindGenericPasswordResult",
 diff --git a/tools/gritsettings/resource_ids.spec b/tools/gritsettings/resource_ids.spec
-index 322591a3aa40b..5bf6e61031fd0 100644
+index 0ec9775ff5ef5..d43843e7e25ec 100644
 --- a/tools/gritsettings/resource_ids.spec
 +++ b/tools/gritsettings/resource_ids.spec
-@@ -1789,6 +1789,15 @@
+@@ -1810,6 +1810,15 @@
      "includes": [10140],
    },
  

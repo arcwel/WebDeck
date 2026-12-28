@@ -5,7 +5,7 @@
   "foundations": [
     {
       "name": "Chromium",
-      "version": "153.0.8010.12",
+      "version": "159.0.8154.113",
       "license": "BSD-3-Clause",
       "homepage": "https://www.chromium.org/",
       "note": "Arcwel WebDeck is a derivative of Chromium. Chromium and its own third-party components are credited in the app at chrome://credits."

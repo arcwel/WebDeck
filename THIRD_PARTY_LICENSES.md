@@ -7,7 +7,7 @@ it by hand.
 
 ## Foundations
 
-### Chromium 153.0.8010.12 — BSD-3-Clause
+### Chromium 159.0.8154.113 — BSD-3-Clause
 
 Arcwel WebDeck is a derivative of Chromium. Chromium and its own third-party components are credited in the app at chrome://credits.
 

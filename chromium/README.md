@@ -13,44 +13,19 @@ Chromium patches that add a `chrome://webdeck` page and spawn the core service.
 The app half — the client that page talks to — lives in
 `app/src/core/transports/ws-client.ts`.
 
-## The macOS SDK this build needs
+## The macOS SDK
 
-Xcode 27 ships an SDK whose `.tbd` stubs name targets (`arm64e.x1-macos`) that
-the `lld` this Chromium pins cannot parse. Every link against `libSystem` fails
-with `unknown target`, starting with the Rust host tools, so the build stops
-before it compiles anything of ours. It is not a WebDeck change that breaks it —
-updating Xcode is enough.
+The build uses the SDK of the installed Xcode, with no pin. Chromium 153 needed
+one: its `lld` could not parse Xcode 27's `.tbd` stubs, so `mac_sdk_path`
+pointed at a copy of the 26.5 SDK. Chromium 159's `lld` links against the Xcode
+27 SDK, checked with 27.3.
 
-Until the fork rolls onto a Chromium whose toolchain understands that SDK
-(`npm run rebase:fork`), build against the 26.5 SDK that Command Line Tools
-still carries:
+Do not bring the pin back. V8's `metagen` step runs `gn` in a temporary output
+directory, where a path under `out/webdeck-release` does not exist, and the
+build stops with `Directory does not exist: …/usr/include/`.
 
-Keep a **writable copy** of it. Siso records and restores mtimes for every
-file in the sysroot, and the copy Command Line Tools ships is owned by root, so
-pointing the symlink straight at it builds until the next CLT update touches
-those files and then fails with `failed to update mtime of … permission
-denied`.
-
-```bash
-SRC=/Volumes/BG_Dev/WebDeck/chromium/src
-ditto /Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk \
-  /Volumes/BG_Dev/WebDeck/sdks/MacOSX26.5.sdk
-chmod -R u+w /Volumes/BG_Dev/WebDeck/sdks/MacOSX26.5.sdk
-ln -sfn /Volumes/BG_Dev/WebDeck/sdks/MacOSX26.5.sdk \
-  "$SRC/out/webdeck-release/sdk/xcode_links/MacOSX26.5.sdk"
-# in out/webdeck-release/args.gn:
-#   mac_sdk_path = "//out/webdeck-release/sdk/xcode_links/MacOSX26.5.sdk"
-gn gen out/webdeck-release
-```
-
-`mac_sdk_path` must be written in GN's own form and point inside the output
-directory — the symlink farm is there for exactly this. Chromium uses its own
-bundled clang, so only the sysroot comes from that SDK; `actool` and the rest
-still come from Xcode, which is why `DEVELOPER_DIR` is left alone.
-
-Changing the SDK path rebuilds everything (about an hour here). The copy is
-303 MB and outlives a `gn clean`, so it also covers Command Line Tools dropping
-26.5 altogether.
+If a later Xcode breaks linking again with `unknown target`, the toolchain is
+older than the SDK. Rebase the fork (`npm run rebase:fork`).
 
 ## Status
 
@@ -112,7 +87,7 @@ patches/
   chrome/browser/resources/webdeck/    README only — GENERATED, see below
 ```
 
-`upstream-edits.diff` covers the seven files that had to change upstream:
+`upstream-edits.diff` covers the existing Chromium files the fork changes. Among them:
 the URL constant, the `WebUIConfig` registration, two `BUILD.gn` dep lists, the
 resources group, the pak list, and the grit resource-id allocation.
 

@@ -61,11 +61,13 @@ if (!seen.has('ws')) {
 }
 deps.sort((a, b) => a.name.localeCompare(b.name))
 
-// The two non-npm foundations, credited explicitly.
+// The two non-npm foundations, credited explicitly. The Chromium version is
+// the fork's own pin, so a rebase cannot leave the notices naming the old base.
+const chromiumBase = JSON.parse(readFileSync(join(repoRoot, 'chromium', 'fork.json'), 'utf8')).base
 const foundations = [
   {
     name: 'Chromium',
-    version: '153.0.8010.12',
+    version: chromiumBase,
     license: 'BSD-3-Clause',
     homepage: 'https://www.chromium.org/',
     note: 'Arcwel WebDeck is a derivative of Chromium. Chromium and its own third-party components are credited in the app at chrome://credits.'

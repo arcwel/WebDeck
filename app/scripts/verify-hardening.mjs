@@ -593,7 +593,9 @@ function serveOn(host, body) {
 function cleanup() {
   for (const s of servers) s.close()
   if (child && !flag('keep-open')) child.kill()
-  rmSync(userDataDir, { recursive: true, force: true })
+  // The browser is still flushing its profile when kill() returns, so a file can
+  // land mid-delete (ENOTEMPTY). Retry, or the crash here eats the whole report.
+  rmSync(userDataDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 })
 }
 
 try {

@@ -15,7 +15,7 @@ Extended for the Chromium fork under task 13.8e.
 
 ## The Chromium fork — where the boundaries now are
 
-The fork (`chromium/`, pinned at 153.0.8010.12 in `fork.json`) serves the real
+The fork (`chromium/`, pinned at 159.0.8154.113 in `fork.json`) serves the real
 application bundle at `chrome://webdeck`, and that page talks to a standalone
 `webdeck-core` process over a loopback WebSocket. Electron handed us Chromium's
 defences by default; a fork means we own them, so this section states them as

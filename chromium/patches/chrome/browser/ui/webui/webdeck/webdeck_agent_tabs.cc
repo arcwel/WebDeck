@@ -114,7 +114,7 @@ void WebDeckAgentTabs::OpenTab(const std::string& url,
   // A foreground tab in the user's own window, so they watch the agent work
   // rather than wondering what it is doing.
   NavigateParams params(browser, target, ui::PAGE_TRANSITION_AUTO_TOPLEVEL);
-  params.disposition = WindowOpenDisposition::NEW_FOREGROUND_TAB;
+  params.disposition = WindowOpenDisposition::kNewForegroundTab;
   Navigate(&params);
 
   content::WebContents* contents = params.navigated_or_inserted_contents;

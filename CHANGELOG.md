@@ -3,6 +3,14 @@
 All notable changes to Arcwel WebDeck are recorded here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Changed
+
+- **The browser is now built on Chromium 159** (159.0.8154.113, from
+  153.0.8010.12), picking up six milestones of upstream security fixes. The fork
+  builds against the installed Xcode's SDK again; the pinned 26.5 SDK is gone.
+
 ## v0.1.7 — 2026-09-24
 
 ### Changed

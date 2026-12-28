@@ -1,8 +1,8 @@
 {
   "$comment": "The fork's pin, in one machine-readable place. Prose (chromium/README.md, TASKS.md, P0_SPIKE_RUNBOOK.md) records the version we built, but nothing could read it. `npm run upstream:check` (app/scripts/upstream-check.mjs) reads this file. After every rebase, set `base` to the checkout's chrome/VERSION and `branch` to the new working branch — the check is only as honest as this number.",
-  "base": "153.0.8010.12",
-  "milestone": 153,
-  "branch": "webdeck-base-153.0.8010.12",
+  "base": "159.0.8154.113",
+  "milestone": 159,
+  "branch": "webdeck-base-159.0.8154.113",
   "channel": "stable",
   "platform": "Mac",
   "checkout": "/Volumes/BG_Dev/WebDeck/chromium/src",
