@@ -1,7 +1,7 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest'
 import { createServer, type Server } from 'node:http'
 import { spawn, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { listTargets } from './cdp'
@@ -22,9 +22,14 @@ import type { AgentBrowserPort } from './agent-browser-port'
  * checkout should not see a red suite, but nor should this quietly pass.
  */
 
+// The checkout is declared once, in fork.json; a copy of it here went stale and
+// had this whole suite skipping.
+const fork = JSON.parse(readFileSync(join(__dirname, '../../../chromium/fork.json'), 'utf8')) as {
+  checkout: string
+}
 const BROWSER =
   process.env.WEBDECK_BROWSER ??
-  '/Volumes/BG_Dev/webdeck-chromium/chromium/src/out/webdeck/Arcwel WebDeck.app/Contents/MacOS/Arcwel WebDeck'
+  join(fork.checkout, 'out/webdeck-release/Arcwel WebDeck.app/Contents/MacOS/Arcwel WebDeck')
 
 const available = existsSync(BROWSER)
 const describeIfBuilt = available ? describe : describe.skip
@@ -157,6 +162,102 @@ describeIfBuilt('the agent drives a real Chromium tab (isolated profile)', () =>
     // become "I recorded the flow" in a report where nothing was recorded.
     await expect(browser.recordStart(tabId)).rejects.toThrow(/not implemented/)
   }, 30_000)
+})
+
+describeIfBuilt('the navigation guard (isolated profile)', () => {
+  // Every *.localhost name reaches the one server below; the policy tells them
+  // apart. It answers at once, so a request that is sent has already arrived.
+  let site: Server
+  let port: number
+  let guarded: AgentBrowserPort
+  let tab: string
+  let hits: string[] = []
+  const at = (host: string, path = '/'): string => `http://${host}.localhost:${port}${path}`
+  const blockedHits = (): string[] => hits.filter((h) => h.startsWith('blocked.'))
+  const tabIdIn = (result: string): string => /tabId: (\S+)/.exec(result)?.[1] ?? ''
+
+  beforeAll(async () => {
+    site = createServer((req, res) => {
+      const url = new URL(req.url ?? '/', 'http://x')
+      hits.push(`${req.headers.host}${url.pathname}`)
+      const to = url.searchParams.get('to')
+      if (url.pathname === '/302' && to) {
+        res.writeHead(302, { location: to })
+        res.end()
+        return
+      }
+      const script =
+        url.pathname === '/js' ? `<script>location.href = ${JSON.stringify(to)}</script>` : ''
+      const frame = url.pathname === '/embed' ? `<iframe src="${to}"></iframe>` : ''
+      res.writeHead(200, { 'content-type': 'text/html' })
+      res.end(`<title>${req.headers.host}</title><h1>page</h1>${frame}${script}`)
+    })
+    await new Promise<void>((resolve) => site.listen(0, '127.0.0.1', resolve))
+    const address = site.address()
+    port = typeof address === 'object' && address ? address.port : 0
+    guarded = chromiumAgentBrowser({
+      mode: 'isolated',
+      browserPath: BROWSER,
+      decide: (_kind, url) => {
+        const host = new URL(url).hostname
+        if (host === 'blocked.localhost') return 'deny'
+        return host === 'allowed.localhost' ? 'allow' : 'confirm'
+      }
+    })
+    tab = tabIdIn(await guarded.openTab(at('allowed')))
+  }, 60_000)
+
+  beforeEach(async () => {
+    await guarded.navigate(tab, at('allowed'))
+    guarded.takeBlockedNavigation(tab)
+    hits = []
+  }, 60_000)
+
+  afterAll(async () => {
+    await guarded?.shutdown?.()
+    await new Promise<void>((resolve) => site.close(() => resolve()))
+  }, 30_000)
+
+  it('never contacts a blocked site a page redirects itself to', async () => {
+    const started = Date.now()
+    await guarded.navigate(tab, at('allowed', `/js?to=${at('blocked')}`))
+    expect(Date.now() - started).toBeLessThan(5_000)
+    await vi.waitFor(() => expect(guarded.takeBlockedNavigation(tab)).toBe(at('blocked')), 5_000)
+    expect(await guarded.evaluate(tab, 'location.host')).toContain('allowed.localhost')
+    expect(blockedHits()).toEqual([])
+  }, 60_000)
+
+  it('never contacts a blocked site a server redirects to, and answers promptly', async () => {
+    const started = Date.now()
+    await guarded.navigate(tab, at('allowed', `/302?to=${at('blocked')}`))
+    expect(Date.now() - started).toBeLessThan(5_000)
+    expect(guarded.takeBlockedNavigation(tab)).toBe(at('blocked'))
+    expect(await guarded.evaluate(tab, 'location.host')).toContain('allowed.localhost')
+    expect(blockedHits()).toEqual([])
+  }, 60_000)
+
+  it('guards the first page a new tab loads', async () => {
+    const opened = tabIdIn(await guarded.openTab(at('allowed', `/302?to=${at('blocked')}`)))
+    expect(guarded.takeBlockedNavigation(opened)).toBe(at('blocked'))
+    expect(blockedHits()).toEqual([])
+  }, 60_000)
+
+  it('follows an approved site to its www address, but not on to another', async () => {
+    const onward = at('elsewhere')
+    const www = at('www.asked', `/302?to=${onward}`)
+    await guarded.navigate(tab, at('asked', `/302?to=${encodeURIComponent(www)}`))
+    expect(hits.some((h) => h.startsWith('www.asked.'))).toBe(true)
+    expect(guarded.takeBlockedNavigation(tab)).toBe(onward)
+  }, 60_000)
+
+  it('keeps a page whose embed needs consent, and drops a blocked embed', async () => {
+    await guarded.navigate(tab, at('allowed', `/embed?to=${at('elsewhere')}`))
+    expect(hits).toContain(`elsewhere.localhost:${port}/`)
+    await guarded.navigate(tab, at('allowed', `/embed?to=${at('blocked')}`))
+    expect(await guarded.evaluate(tab, 'location.pathname')).toBe('"/embed"')
+    expect(guarded.takeBlockedNavigation(tab)).toBeNull()
+    expect(blockedHits()).toEqual([])
+  }, 60_000)
 })
 
 describeIfBuilt("the agent drives the user's own browser session", () => {

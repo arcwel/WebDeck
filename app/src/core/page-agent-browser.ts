@@ -1,5 +1,6 @@
 import { AGENT_TAB_METHODS as METHODS } from '../shared/agent-tabs'
 import type { AgentBrowserPort } from './agent-browser-port'
+import { navigationGuard, type NavigationGuard } from './navigation-guard'
 import {
   newVisionState,
   applyCdpEvent,
@@ -51,22 +52,6 @@ export type PageAgentBrowser = AgentBrowserPort & {
   onEvent(tabId: string, method: string, params: unknown): void
 }
 
-/** A document request the browser is holding until the policy answers. */
-interface PausedRequest {
-  requestId?: string
-  frameId?: string
-  request?: { url?: string }
-}
-
-/** A URL's host without a leading "www.", or null when it has none. */
-function siteOf(url: string): string | null {
-  try {
-    return new URL(url).hostname.replace(/^www\./, '') || null
-  } catch {
-    return null
-  }
-}
-
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 const q = (value: string): string => JSON.stringify(value)
 
@@ -78,11 +63,7 @@ export function pageAgentBrowser(options: PageAgentBrowserOptions): PageAgentBro
 
   /** Per-tab Agent Vision, fed by protocol events the page forwards. */
   const vision = new Map<string, VisionState>()
-  const blocked = new Map<string, string>()
-  /** Each tab's top frame, to tell a navigation from an embed. */
-  const mainFrames = new Map<string, string>()
-  /** The site a requested navigation was approved for, while it is in flight. */
-  const approvedSites = new Map<string, string>()
+  const guards = new Map<string, NavigationGuard>()
 
   /** Send one protocol command to a tab, through the page. */
   async function command<T = Record<string, unknown>>(
@@ -125,89 +106,21 @@ export function pageAgentBrowser(options: PageAgentBrowserOptions): PageAgentBro
     return state
   }
 
-  function refuse(tabId: string, url: string, isMainFrame: boolean): void {
-    if (isMainFrame) blocked.set(tabId, url)
-    audit({ event: 'action', kind: 'browser_navigate', detail: url, decision: 'deny' })
-  }
-
-  /**
-   * May this document load? The gate approved the URL the agent ASKED for;
-   * servers redirect and pages navigate themselves, so every hop is checked
-   * against the live policy.
-   *
-   * A hop that would need the user's consent is refused, because this runs
-   * inside the navigation and cannot prompt. Two cases are not refused: the
-   * site the user just approved (http → https, bare → www), and embeds, which
-   * are part of a page they already allowed. An explicit deny beats both.
-   */
-  function mayLoad(tabId: string, url: string, isMainFrame: boolean): boolean {
-    const decision = decide('browser_navigate', url)
-    if (decision !== 'confirm') return decision === 'allow'
-    if (!isMainFrame) return true
-    const site = siteOf(url)
-    return site !== null && site === approvedSites.get(tabId)
-  }
-
-  /** Answer a document request the browser is holding. It has not been sent. */
-  function onRequestPaused(tabId: string, paused: PausedRequest): void {
-    const { requestId, frameId } = paused
-    if (!requestId) return
-    const url = paused.request?.url ?? ''
-    const isMainFrame = frameId === mainFrames.get(tabId)
-    if (mayLoad(tabId, url, isMainFrame)) {
-      void command(tabId, 'Fetch.continueRequest', { requestId }).catch(() => {})
-      return
-    }
-    refuse(tabId, url, isMainFrame)
-    // Aborted, not BlockedByClient: the tab stays on the page it was on instead
-    // of committing an error page over it.
-    void command(tabId, 'Fetch.failRequest', { requestId, errorReason: 'Aborted' }).catch(() => {})
-  }
-
-  /**
-   * Backstop: a page can arrive without a request to pause (a prerender being
-   * activated). Leave a denied site as soon as it shows up.
-   */
-  function onFrameNavigated(tabId: string, frame: { id?: string; url?: string }): void {
-    if (!frame.url || frame.id !== mainFrames.get(tabId)) return
-    if (!AGENT_URL_SCHEME.test(frame.url)) return
-    if (decide('browser_navigate', frame.url) !== 'deny') return
-    refuse(tabId, frame.url, true)
-    void command(tabId, 'Page.navigate', { url: 'about:blank' }).catch(() => {})
-  }
-
   /** Fold a protocol event the page forwarded into this tab's vision and guard. */
   function onEvent(tabId: string, method: string, params: unknown): void {
     applyCdpEvent(requireVision(tabId), method, params)
-    if (method === 'Fetch.requestPaused') onRequestPaused(tabId, (params ?? {}) as PausedRequest)
-    if (method === 'Page.frameNavigated') {
-      onFrameNavigated(tabId, (params as { frame?: { id?: string; url?: string } })?.frame ?? {})
-    }
+    guards.get(tabId)?.onEvent(method, params)
   }
 
-  /** Hold every document request in this tab until the policy has answered. */
-  async function installNavigationGuard(tabId: string): Promise<void> {
-    const tree = await command<{ frameTree?: { frame?: { id?: string } } }>(
-      tabId,
-      'Page.getFrameTree'
-    )
-    const mainFrame = tree.frameTree?.frame?.id
-    if (!mainFrame) throw new Error('the browser did not identify the tab')
-    mainFrames.set(tabId, mainFrame)
-    await command(tabId, 'Fetch.enable', {
-      patterns: [{ urlPattern: '*', resourceType: 'Document', requestStage: 'Request' }]
-    })
+  function requireGuard(tabId: string): NavigationGuard {
+    const guard = guards.get(tabId)
+    if (!guard) throw new Error(`no agent tab ${tabId} — open one with browser_open first`)
+    return guard
   }
 
   /** Go to a URL the policy gate has approved, and say where the tab ended up. */
   async function goTo(tabId: string, url: string): Promise<{ title: string; url: string }> {
-    const site = siteOf(url)
-    if (site) approvedSites.set(tabId, site)
-    try {
-      await command(tabId, 'Page.navigate', { url })
-    } finally {
-      approvedSites.delete(tabId)
-    }
+    await requireGuard(tabId).navigate(url)
     return evaluate(tabId, '({ title: document.title, url: location.href })')
   }
 
@@ -222,7 +135,13 @@ export function pageAgentBrowser(options: PageAgentBrowserOptions): PageAgentBro
       await command(tabId, domain).catch(() => {})
     }
     try {
-      await installNavigationGuard(tabId)
+      const guard = navigationGuard({
+        send: (method, params) => command(tabId, method, params),
+        decide,
+        audit
+      })
+      guards.set(tabId, guard)
+      await guard.install()
     } catch (err) {
       await closeTab(tabId)
       throw new Error(`could not guard the new tab's navigation: ${(err as Error).message}`, {
@@ -235,7 +154,8 @@ export function pageAgentBrowser(options: PageAgentBrowserOptions): PageAgentBro
 
   async function closeTab(tabId: string): Promise<void> {
     await channel.requestFromClient(METHODS.close, [tabId], timeoutMs).catch(() => {})
-    for (const state of [vision, blocked, mainFrames, approvedSites]) state.delete(tabId)
+    vision.delete(tabId)
+    guards.delete(tabId)
   }
 
   async function navigate(tabId: string, url: string): Promise<string> {
@@ -364,10 +284,7 @@ export function pageAgentBrowser(options: PageAgentBrowserOptions): PageAgentBro
       throw new Error('recording is not implemented for the session browser yet')
     },
     takeBlockedNavigation(tabId: string): string | null {
-      const url = blocked.get(tabId)
-      if (!url) return null
-      blocked.delete(tabId)
-      return url
+      return guards.get(tabId)?.takeBlocked() ?? null
     },
     visionReport(tabId: string): string {
       const state = vision.get(tabId)

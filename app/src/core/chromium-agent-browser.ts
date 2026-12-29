@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { AgentBrowserPort } from './agent-browser-port'
+import { navigationGuard, type NavigationGuard } from './navigation-guard'
 import { connectCdp, createTarget, closeTarget, listTargets, type CdpSession } from './cdp'
 import {
   newVisionState,
@@ -65,8 +66,7 @@ interface AgentTab {
   targetId: string
   session: CdpSession
   vision: VisionState
-  /** Last destination the guard refused, surfaced to the model once. */
-  blockedNavigation: string | null
+  guard: NavigationGuard
 }
 
 /** JSON-quote a value for embedding in page script, exactly as Electron does. */
@@ -221,37 +221,24 @@ export function chromiumAgentBrowser(options: ChromiumAgentBrowserOptions = {}):
     return res.result?.value as T
   }
 
-  /** Resolve once the page has finished loading, or the timeout elapses. */
-  async function waitForLoad(tab: AgentTab): Promise<void> {
-    await new Promise<void>((resolve) => {
-      const timer = setTimeout(finish, LOAD_TIMEOUT_MS)
-      const off = tab.session.on((event) => {
-        if (event.method === 'Page.loadEventFired') finish()
-      })
-      function finish(): void {
-        clearTimeout(timer)
-        off()
-        resolve()
-      }
+  /** Go to a URL the policy gate has approved; resolve once it has loaded. */
+  async function goTo(tab: AgentTab, url: string): Promise<{ title: string; url: string }> {
+    let finish = (): void => {}
+    const loaded = new Promise<void>((resolve) => (finish = resolve))
+    const timer = setTimeout(finish, LOAD_TIMEOUT_MS)
+    const refusals = tab.guard.refusals
+    const off = tab.session.on((event) => {
+      // Refusing a page's redirect also ends its load, with no load event.
+      if (event.method === 'Page.loadEventFired' || tab.guard.refusals > refusals) finish()
     })
-  }
-
-  /**
-   * Re-check every navigation against the live policy, exactly as the Electron
-   * guard does. The gate approved the URL the agent *asked* for; servers 30x and
-   * pages navigate themselves, and silently following an unapproved destination
-   * is the bug the guard exists to prevent.
-   */
-  function installNavigationGuard(_tabId: string, tab: AgentTab): void {
-    tab.session.on((event) => {
-      if (event.method !== 'Page.frameRequestedNavigation') return
-      const url = (event.params as { url?: string })?.url
-      if (!url || decide('browser_navigate', url) === 'allow') return
-      tab.blockedNavigation = url
-      audit({ event: 'action', kind: 'browser_navigate', detail: url, decision: 'deny' })
-      // Stop the load rather than prompt: this fires inside the navigation path.
-      void tab.session.send('Page.stopLoading').catch(() => {})
-    })
+    try {
+      // A cancelled navigation leaves the tab where it was: no load will come.
+      if (await tab.guard.navigate(url)) await loaded
+    } finally {
+      clearTimeout(timer)
+      off()
+    }
+    return evaluate(tab, '({ title: document.title, url: location.href })')
   }
 
   async function openTab(url: string): Promise<string> {
@@ -264,39 +251,42 @@ export function chromiumAgentBrowser(options: ChromiumAgentBrowserOptions = {}):
       targetId: target.id,
       session,
       vision: newVisionState(),
-      blockedNavigation: null
+      guard: navigationGuard({
+        send: (method, params) => session.send(method, params),
+        decide,
+        audit
+      })
     }
     tabs.set(tabId, tab)
 
     // Agent Vision: subscribe BEFORE navigating, so the page's own load requests
     // and console output are recorded rather than only what fires after paint.
-    session.on((event) => applyCdpEvent(tab.vision, event.method, event.params))
+    session.on((event) => {
+      applyCdpEvent(tab.vision, event.method, event.params)
+      tab.guard.onEvent(event.method, event.params)
+    })
     await session.send('Page.enable')
     await session.send('Runtime.enable')
     await session.send('Log.enable')
     await session.send('Network.enable')
-    installNavigationGuard(tabId, tab)
-
-    const load = waitForLoad(tab)
-    await session.send('Page.navigate', { url })
-    await load
-    const page = await evaluate<{ title: string; url: string }>(
-      tab,
-      '({ title: document.title, url: location.href })'
-    )
+    try {
+      await tab.guard.install()
+    } catch (err) {
+      tabs.delete(tabId)
+      session.close()
+      await closeTarget(port, target.id)
+      throw new Error(`could not guard the new tab's navigation: ${(err as Error).message}`, {
+        cause: err
+      })
+    }
+    const page = await goTo(tab, url)
     return `tabId: ${tabId}\ntitle: ${page.title}\nurl: ${page.url}`
   }
 
   async function navigate(tabId: string, url: string): Promise<string> {
     const tab = requireTab(tabId)
     if (!AGENT_URL_SCHEME.test(url)) throw new Error(`unsupported URL scheme: ${url}`)
-    const load = waitForLoad(tab)
-    await tab.session.send('Page.navigate', { url })
-    await load
-    const page = await evaluate<{ title: string; url: string }>(
-      tab,
-      '({ title: document.title, url: location.href })'
-    )
+    const page = await goTo(tab, url)
     return `title: ${page.title}\nurl: ${page.url}`
   }
 
@@ -452,11 +442,7 @@ export function chromiumAgentBrowser(options: ChromiumAgentBrowserOptions = {}):
     recordStart,
     recordStop,
     takeBlockedNavigation(tabId: string): string | null {
-      const tab = tabs.get(tabId)
-      if (!tab?.blockedNavigation) return null
-      const url = tab.blockedNavigation
-      tab.blockedNavigation = null
-      return url
+      return tabs.get(tabId)?.guard.takeBlocked() ?? null
     },
     visionReport(tabId: string): string {
       const tab = tabs.get(tabId)
