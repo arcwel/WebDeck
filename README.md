@@ -7,6 +7,13 @@
 
 <h1 align="center">Arcwel WebDeck</h1>
 
+> [!WARNING]
+> **WebDeck is retired.** It is no longer developed and gets no more security updates, so please don't use it for browsing.
+>
+> **Don't install the downloads on the releases page.** Both releases, 0.1.6 and 0.1.7, are built on an old Chromium 153 and are missing security fixes, including one for a flaw that attackers have already used. If you have WebDeck installed, move to a browser that still gets updates.
+>
+> The source stays here, under the MIT licence, for anyone who wants to read it or reuse parts of it. Everything below describes WebDeck as it was when work stopped.
+
 <p align="center"><strong>A browser that builds.</strong><br />
 A real Chromium browser. Press <kbd>⌘D</kbd> and a full IDE and an agent slide in around the page you're already looking at.</p>
 
@@ -142,6 +149,9 @@ It carries commits and updates for all 75 datatypes, with per-account storage, p
 | A document in Document Studio                                                                                                                | Importing history from another browser                                                                                                     |
 
 ## Install
+
+> [!WARNING]
+> WebDeck is retired and its releases are missing security fixes. These steps are kept for reference only. Please don't install it for browsing.
 
 **Requirements:** macOS 13 or later on Apple Silicon.
 
@@ -326,7 +336,7 @@ The shell page owns the window and streams the stage rectangle to the browser; C
 
 ## Status
 
-Pre-release, in user testing, at v0.1.3. The browser, the Dev Deck, the agent with its permission engine and guards, the IDE layer, Document Studio, local models and the in-app updater are built and verified on the real window at normal and small sizes. Releases are signed for testing; notarized distribution needs an Apple Developer ID and is wired up, waiting on the certificate. The [changelog](CHANGELOG.md) lists what changed in each round.
+**Retired in December 2026.** The last release is 0.1.7. The source on `main` was moved to Chromium 159 afterwards, but no release was made from it. There will be no further features, fixes or security updates, and issues and pull requests are not being reviewed. The [changelog](CHANGELOG.md) lists what changed in each round.
 
 ## License
 

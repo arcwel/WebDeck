@@ -5,6 +5,8 @@ All notable changes to Arcwel WebDeck are recorded here. This project adheres to
 
 ## Unreleased
 
+WebDeck was retired in December 2026. No release was made from the changes below.
+
 ### Changed
 
 - **The browser is now built on Chromium 159** (159.0.8154.113, from
