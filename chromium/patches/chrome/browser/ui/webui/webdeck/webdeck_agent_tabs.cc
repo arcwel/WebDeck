@@ -36,7 +36,11 @@ namespace {
 // the workspace pin that the agent's own read_file enforces. The agent has
 // tools for reading files; this interface is for the web.
 bool IsAllowedScheme(const GURL& url) {
-  return url.SchemeIs(url::kHttpScheme) || url.SchemeIs(url::kHttpsScheme);
+  // about:blank carries nothing to read. The core opens every tab there, so its
+  // navigation guard is on before the first real request, and sends a tab back
+  // to it to leave a blocked site.
+  return url.SchemeIs(url::kHttpScheme) || url.SchemeIs(url::kHttpsScheme) ||
+         url.IsAboutBlank();
 }
 
 // Protocol methods this interface will carry.
@@ -61,6 +65,7 @@ bool IsAllowedScheme(const GURL& url) {
 bool IsAllowedMethod(std::string_view method) {
   static constexpr auto kAllowed = std::to_array<std::string_view>({
       "Page.enable",
+      "Page.getFrameTree",
       "Page.navigate",
       "Page.stopLoading",
       "Page.captureScreenshot",
@@ -68,6 +73,10 @@ bool IsAllowedMethod(std::string_view method) {
       "Runtime.evaluate",
       "Log.enable",
       "Network.enable",
+      // The navigation guard: hold a document request, then let it go or not.
+      "Fetch.enable",
+      "Fetch.continueRequest",
+      "Fetch.failRequest",
       "Emulation.setDeviceMetricsOverride",
   });
   return std::ranges::find(kAllowed, method) != kAllowed.end();
@@ -184,6 +193,15 @@ void WebDeckAgentTabs::SendCommand(const std::string& tab_id,
       std::move(callback).Run("", "navigation URL scheme not permitted");
       return;
     }
+  }
+
+  // Fetch.continueRequest can also rewrite the request: its URL, headers and
+  // body. The guard only ever lets one through unchanged, so permit only that.
+  if (method == "Fetch.continueRequest" &&
+      (!params || params->GetDict().size() != 1 ||
+       !params->GetDict().FindString("requestId"))) {
+    std::move(callback).Run("", "a held request can only continue unchanged");
+    return;
   }
 
   const int command_id = it->second.next_command_id++;

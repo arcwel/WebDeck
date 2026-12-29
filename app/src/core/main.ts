@@ -89,10 +89,8 @@ function runtimeDir(): string | undefined {
 
 /**
  * Which browser the agent drives. `isolated` (default) spawns a throwaway
- * profile over CDP — Agent Vision and the navigation guard are complete there.
- * `session` drives the user's own tabs through the page; it works end to end
- * for open/read/click/type but its event forwarding does not yet feed vision
- * or the guard (verify-session-mode.mjs), so it is opt-in:
+ * profile over CDP. `session` drives the user's own tabs through the page, with
+ * their logins, so it is opt-in (checked by verify-session-mode.mjs):
  * `--agent-browser session` or WEBDECK_AGENT_BROWSER=session.
  */
 function agentBrowserMode(): 'session' | 'isolated' {

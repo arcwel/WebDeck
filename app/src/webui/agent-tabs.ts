@@ -1,4 +1,5 @@
 import type { CoreClient } from '../core/transports/ws-client'
+import { AGENT_TAB_EVENT, AGENT_TAB_METHODS } from '../shared/agent-tabs'
 
 /**
  * The page's half of letting the agent act as the user.
@@ -20,16 +21,6 @@ import type { CoreClient } from '../core/transports/ws-client'
  * host, a plain browser, a test). Every method then fails with a clear reason
  * rather than pretending, because the agent reports what these calls return.
  */
-
-/** Methods the core invokes on us. Kept in one place so both ends agree. */
-export const AGENT_TAB_METHODS = {
-  open: 'agent-tabs:open',
-  send: 'agent-tabs:send',
-  close: 'agent-tabs:close'
-} as const
-
-/** The channel protocol events travel back on, core-ward. */
-export const AGENT_TAB_EVENT = 'agent-tabs:event'
 
 /** The subset of the generated Mojo remote this module uses. */
 interface AgentTabsClientReceiver {
@@ -110,42 +101,41 @@ async function getRemote(): Promise<AgentTabsRemote> {
  * browser_inspect before concluding success, and would have been reading a
  * clean bill of health that was really just an empty one.
  */
-function forwardEvents(client: CoreClient, api: AgentTabsRemote): void {
-  if (eventsBound) return
-  eventsBound = true
-  void (async () => {
-    try {
-      const mod = (await import(/* @vite-ignore */ BINDINGS_URL)) as {
-        AgentTabsClientReceiver: new (impl: {
-          onEvent(tabId: string, method: string, paramsJson: string): void
-          onDetached(tabId: string): void
-        }) => AgentTabsClientReceiver
-      }
-      const receiver = new mod.AgentTabsClientReceiver({
-        onEvent(tabId: string, method: string, paramsJson: string) {
-          void client.notify(AGENT_TAB_EVENT, tabId, method, paramsJson)
-        },
-        onDetached(tabId: string) {
-          void client.notify(AGENT_TAB_EVENT, tabId, 'WebDeck.tabDetached', '{}')
-        }
-      })
-      api.setClient(receiver.$.bindNewPipeAndPassRemote())
-    } catch {
-      // Leave eventsBound set: retrying per call would spam a failure the user
-      // cannot act on. The core surfaces the consequence instead.
-      eventsBound = false
-    }
-  })()
+function forwardEvents(client: CoreClient, api: AgentTabsRemote): Promise<void> {
+  eventsBound ??= bindEvents(client, api).catch((err: unknown) => {
+    eventsBound = null
+    throw err
+  })
+  return eventsBound
 }
 
-let eventsBound = false
+let eventsBound: Promise<void> | null = null
+
+async function bindEvents(client: CoreClient, api: AgentTabsRemote): Promise<void> {
+  const mod = (await import(/* @vite-ignore */ BINDINGS_URL)) as {
+    AgentTabsClientReceiver: new (impl: {
+      onEvent(tabId: string, method: string, paramsJson: string): void
+      onDetached(tabId: string): void
+    }) => AgentTabsClientReceiver
+  }
+  const receiver = new mod.AgentTabsClientReceiver({
+    onEvent(tabId: string, method: string, paramsJson: string) {
+      void client.notify(AGENT_TAB_EVENT, tabId, method, paramsJson)
+    },
+    onDetached(tabId: string) {
+      void client.notify(AGENT_TAB_EVENT, tabId, 'WebDeck.tabDetached', '{}')
+    }
+  })
+  api.setClient(receiver.$.bindNewPipeAndPassRemote())
+}
 
 export function serveAgentTabs(client: CoreClient): void {
   client.serve(AGENT_TAB_METHODS.open, async (url) => {
     const api = await getRemote()
-    // Bind the event pipe before the first tab exists, so the page's own load
-    // requests and console output are recorded rather than only what follows.
-    forwardEvents(client, api)
+    // Bind the event pipe before the first tab exists. The navigation guard
+    // holds page loads until the core answers an event, so with no pipe the
+    // tab would be both unguarded and stuck: refuse to open it.
+    await forwardEvents(client, api)
     const { tabId, error } = await api.openTab(String(url))
     if (error) throw new Error(error)
     return tabId

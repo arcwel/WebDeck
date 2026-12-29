@@ -8,6 +8,7 @@ import { setCoreEnv } from './env'
 import { setCoreBroadcaster } from './notify'
 import { nodeCoreEnv } from './node-env'
 
+import { AGENT_TAB_EVENT } from '@shared/agent-tabs'
 import { IpcChannels, IpcEvents } from '@shared/ipc'
 import type { AppInfo } from '@shared/ipc'
 import { registerSecretsRpc } from './domains/secrets'
@@ -36,7 +37,7 @@ import { registerGitRpc } from './domains/git'
 import { registerRestRpc } from './domains/rest'
 import { registerDbRpc } from './domains/db'
 import { registerJupyterRpc } from './domains/jupyter'
-import { setAgentBrowserPort } from './agent-browser-port'
+import { setAgentBrowserPort, type AgentBrowserPort } from './agent-browser-port'
 import { chromiumAgentBrowser } from './chromium-agent-browser'
 import { pageAgentBrowser } from './page-agent-browser'
 import { registerTasksRpc } from './domains/tasks'
@@ -239,18 +240,22 @@ export async function startWebdeckCore(opts: CoreServerOptions = {}): Promise<Ws
     // port anywhere. Isolated mode spawns a throwaway-profile browser over CDP.
     // Session is the mode that matters for real work; isolated is for pages
     // that are not trusted.
-    const agentBrowser =
-      opts.agentBrowserMode === 'session'
-        ? pageAgentBrowser({
-            channel: handle,
-            decide: (kind, detail) => decide(kind as PolicyActionKind, detail),
-            audit: (entry) => audit(entry as Parameters<typeof audit>[0])
-          })
-        : chromiumAgentBrowser({
-            browserPath: opts.agentBrowserPath,
-            decide: (kind, detail) => decide(kind as PolicyActionKind, detail),
-            audit: (entry) => audit(entry as Parameters<typeof audit>[0])
-          })
+    const policy = {
+      decide: (kind: string, detail: string) => decide(kind as PolicyActionKind, detail),
+      audit: (entry: unknown) => audit(entry as Parameters<typeof audit>[0])
+    }
+    let agentBrowser: AgentBrowserPort
+    if (opts.agentBrowserMode === 'session') {
+      const sessionBrowser = pageAgentBrowser({ channel: handle, ...policy })
+      // The page forwards the tabs' protocol events here. The navigation guard
+      // and Agent Vision see nothing without this.
+      core.registerNotify(AGENT_TAB_EVENT, (tabId, method, paramsJson) => {
+        sessionBrowser.onEvent(String(tabId), String(method), JSON.parse(String(paramsJson)))
+      })
+      agentBrowser = sessionBrowser
+    } else {
+      agentBrowser = chromiumAgentBrowser({ browserPath: opts.agentBrowserPath, ...policy })
+    }
     setAgentBrowserPort(agentBrowser)
     // Chromium's helper processes do not exit with the core, so closing the
     // server has to take the agent's browser down too — otherwise every core

@@ -147,6 +147,7 @@ setTimeout(function () { location.href = ${JSON.stringify(deniedUrl)} }, 800)
 
 function startFixtures() {
   let deniedUrl = ''
+  const deniedHits = []
   const handler = (req, res) => {
     const path = new URL(req.url, 'http://127.0.0.1').pathname
     const html = (body) => {
@@ -161,15 +162,15 @@ function startFixtures() {
       res.writeHead(500, { 'content-type': 'text/plain' })
       return res.end('boom')
     }
-    // The denied destination answers slowly on purpose: the guard's stopLoading
-    // travels tab -> browser -> page -> socket -> core -> back, so a destination
-    // that commits instantly would prove nothing about the cancel.
+    // Reached at once: the guard must stop the request being SENT, so the
+    // destination answers instantly and any arrival here is a failure.
     if (path === '/denied-destination') {
-      setTimeout(() => {
-        if (!res.writableEnded)
-          html('<!doctype html><title>denied</title><h1 id="arrived">arrived</h1>')
-      }, 6000)
-      return undefined
+      deniedHits.push(req.headers.host)
+      return html('<!doctype html><title>denied</title><h1 id="arrived">arrived</h1>')
+    }
+    if (path === '/redirect-302') {
+      res.writeHead(302, { location: deniedUrl })
+      return res.end()
     }
     res.writeHead(404, { 'content-type': 'text/plain' })
     return res.end('not found')
@@ -185,11 +186,12 @@ function startFixtures() {
       // picks for "localhost". Optional — the guard fires on the request, not
       // the response — so a failure here is not fatal.
       const v6 = createServer(handler)
-      v6.on('error', () => resolve({ port, deniedUrl, close: () => v4.close() }))
+      v6.on('error', () => resolve({ port, deniedUrl, deniedHits, close: () => v4.close() }))
       v6.listen(port, '::1', () =>
         resolve({
           port,
           deniedUrl,
+          deniedHits,
           close: () => {
             v4.close()
             v6.close()
@@ -666,20 +668,45 @@ try {
     await sleep(300)
     blocked = await call('takeBlockedNavigation', tabId)
   }
-  let landedOn = ''
-  try {
-    landedOn = String(await call('evaluate', tabId, 'location.href'))
-  } catch (err) {
-    landedOn = `could not read: ${err.message}`
+  const locationOf = async (id) => {
+    try {
+      return String(await call('evaluate', id, 'location.href'))
+    } catch (err) {
+      return `could not read: ${err.message}`
+    }
   }
-  const stopped = !landedOn.includes('/denied-destination')
-  const guardOk = blocked === fixtures.deniedUrl && stopped
+  const landedOn = await locationOf(tabId)
+  const guardOk =
+    blocked === fixtures.deniedUrl &&
+    landedOn.includes('/redirect') &&
+    fixtures.deniedHits.length === 0
   record(
     'navigation guard blocks the denied redirect and reports it',
     guardOk,
-    `takeBlockedNavigation=${JSON.stringify(blocked)} expected=${JSON.stringify(fixtures.deniedUrl)} location=${landedOn}`
+    `takeBlockedNavigation=${JSON.stringify(blocked)} expected=${JSON.stringify(fixtures.deniedUrl)} location=${landedOn} requests to it=${fixtures.deniedHits.length}`
   )
   if (!guardOk) exitCode = 1
+
+  // The same destination, reached by a server redirect: first from a tab the
+  // agent navigates, then as the very first thing a new tab loads.
+  const url302 = `http://127.0.0.1:${fixtures.port}/redirect-302`
+  await call('navigate', tabId, url302)
+  const blockedNavigate = await call('takeBlockedNavigation', tabId)
+  const opened302 = await call('openTab', url302)
+  const id302 = /tabId: (\S+)/.exec(String(opened302))?.[1]
+  const blockedOpen = await call('takeBlockedNavigation', id302)
+  const guard302Ok =
+    blockedNavigate === fixtures.deniedUrl &&
+    blockedOpen === fixtures.deniedUrl &&
+    !(await locationOf(tabId)).includes('/denied-destination') &&
+    !(await locationOf(id302)).includes('/denied-destination') &&
+    fixtures.deniedHits.length === 0
+  record(
+    'navigation guard blocks a denied HTTP redirect, on navigate and on open',
+    guard302Ok,
+    `navigate=${JSON.stringify(blockedNavigate)} open=${JSON.stringify(blockedOpen)} requests to it=${fixtures.deniedHits.length}`
+  )
+  if (!guard302Ok) exitCode = 1
 
   // -- 5. Shutdown closes the agent's tabs, not the user's browser ----------
   const beforeShutdown = await pageUrls()
